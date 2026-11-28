@@ -14,16 +14,16 @@
 -- The look above is the "Glow" style. In /av (AutoVendorDB.settings.markerStyle)
 -- every marker but the delete suggestion can be switched to:
 --   Dotted   dotted outline, no glow
---   Thin     solid outline (2 px by default, as thick as the dotted one), no glow
+--   Thin     solid outline, no glow
 --   Squares  a small square in each corner, no outline or glow
 -- and the corner icons can be turned off (AutoVendorDB.settings.markerIcons).
--- Two sliders there set the corner icons' size (.iconSize, % of normal) and
--- the Thin style's outline thickness (.thinSize, px).
+-- Two sliders there set the outline's thickness for every style with one
+-- (.borderSize, px) and the size of the Squares style's squares
+-- (.squareSize, px). The delete suggestion always keeps the original look.
 
 local _, ns = ...
 
-local DASH, GAP, THICKNESS = 4, 3, 2
-local SQUARE = 3 -- the Squares style's corner squares
+local DASH, GAP, THICKNESS = 4, 3, 2 -- THICKNESS: the delete suggestion's outline
 local GLOW_SCALE = 1.75 -- the glow texture's bright ring sits well inside its edges
 
 ns.MARKER_STYLES = { -- in the order the settings page shows them
@@ -46,8 +46,8 @@ local function iconsShown()
 end
 
 -- The two sliders' ranges (Settings.lua builds them from these).
-ns.ICON_SIZE = { min = 50, max = 200, step = 10, default = 100 } -- % of the icon's normal size
-ns.THIN_SIZE = { min = 1, max = 4, step = 1, default = 2 } -- px
+ns.BORDER_SIZE = { min = 1, max = 4, step = 1, default = 2 } -- px
+ns.SQUARE_SIZE = { min = 1, max = 6, step = 1, default = 3 } -- px
 
 local function sizeSetting(key, spec)
 	local v = AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings[key]
@@ -154,15 +154,16 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 		glow:SetSize(w * GLOW_SCALE, h * GLOW_SCALE)
 		local used = 0
 		if style == "squares" then
+			local size = sizeSetting("squareSize", ns.SQUARE_SIZE)
 			for _, corner in ipairs(CORNERS) do
 				used = used + 1
 				local t = poolTexture(box, pool, used, color)
-				t:SetSize(SQUARE, SQUARE)
+				t:SetSize(size, size)
 				t:SetPoint(corner, box, corner)
 			end
 		else
 			local edgeSolid = style == "thin" or (style == "glow" and solid)
-			local thickness = style == "thin" and sizeSetting("thinSize", ns.THIN_SIZE) or THICKNESS
+			local thickness = styled and sizeSetting("borderSize", ns.BORDER_SIZE) or THICKNESS
 			used = layoutEdge(box, pool, used, color, true, w, "TOPLEFT", edgeSolid, thickness)
 			used = layoutEdge(box, pool, used, color, true, w, "BOTTOMLEFT", edgeSolid, thickness)
 			used = layoutEdge(box, pool, used, color, false, h, "TOPLEFT", edgeSolid, thickness)
@@ -180,16 +181,10 @@ end
 -- Both corner markers return the small corner frame (which Baganator places
 -- as a corner widget); the outline hangs off it but covers the whole slot.
 -- Turning the icons off hides only the icon, never that frame, so the
--- outline stays. The icon size slider resizes only the icon (from the
--- frame's top-left corner), so Baganator's placement doesn't change.
+-- outline stays.
 
-local function trackIcon(icon, size)
-	icon:SetPoint("TOPLEFT")
-	local function apply()
-		local s = size * sizeSetting("iconSize", ns.ICON_SIZE) / 100
-		icon:SetSize(s, s)
-		icon:SetShown(iconsShown())
-	end
+local function trackIcon(icon)
+	local function apply() icon:SetShown(iconsShown()) end
 	apply()
 	redraws[#redraws + 1] = apply
 end
@@ -201,8 +196,9 @@ function ns.CreateProtectMarker(parent, anchorTo, solid)
 	xFrame:SetPoint("TOPLEFT", anchorTo, "TOPLEFT")
 	xFrame:SetFrameLevel(anchorTo:GetFrameLevel() + 3)
 	local x = xFrame:CreateTexture(nil, "OVERLAY", nil, 7)
+	x:SetAllPoints()
 	x:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
-	trackIcon(x, 16)
+	trackIcon(x)
 	ns.CreateOutline(xFrame, anchorTo, solid and "whitelist" or "protectOnce", solid, true)
 	return xFrame
 end
@@ -214,8 +210,9 @@ function ns.CreateSellMarker(parent, anchorTo, solid)
 	coinFrame:SetPoint("TOPLEFT", anchorTo, "TOPLEFT", 1, -1)
 	coinFrame:SetFrameLevel(anchorTo:GetFrameLevel() + 3)
 	local coin = coinFrame:CreateTexture(nil, "OVERLAY", nil, 7)
+	coin:SetAllPoints()
 	coin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
-	trackIcon(coin, 14)
+	trackIcon(coin)
 	ns.CreateOutline(coinFrame, anchorTo, solid and "blacklist" or "sellOnce", solid, true)
 	return coinFrame
 end
@@ -227,8 +224,9 @@ function ns.CreateBankMarker(parent, anchorTo, solid)
 	iconFrame:SetPoint("TOPLEFT", anchorTo, "TOPLEFT", 1, -1)
 	iconFrame:SetFrameLevel(anchorTo:GetFrameLevel() + 3)
 	local icon = iconFrame:CreateTexture(nil, "OVERLAY", nil, 7)
+	icon:SetAllPoints()
 	icon:SetTexture("Interface\\Minimap\\Tracking\\Banker")
-	trackIcon(icon, 15)
+	trackIcon(icon)
 	ns.CreateOutline(iconFrame, anchorTo, solid and "bankList" or "bankOnce", solid, true)
 	return iconFrame
 end

@@ -105,20 +105,21 @@ local function sizeSlider(spec, unit, leftText, rightText)
 	}
 end
 local MARKER_SLIDERS = {
-	{ label = "Corner icon size", option = setting("iconSize"),
-		help = "How big the X, coin and bank icons on marked items are. 100% = the normal size.",
-		slider = sizeSlider(ns.ICON_SIZE, "%", "Small", "Large"),
+	{ label = "Border outline", option = setting("borderSize"),
+		help = "How thick the outline around marked items is, with the Glow, Dotted and Thin styles. "
+			.. "2 px = the normal thickness. The pink delete suggestion keeps its own outline.",
+		slider = sizeSlider(ns.BORDER_SIZE, " px", "Thinner", "Thicker"),
 		after = function() ns.RedrawMarkers() end },
-	{ label = "Thin outline thickness", option = setting("thinSize"),
-		help = "How thick the outline is with the Thin marker style. 2 px = as thick as the dotted outline.",
-		slider = sizeSlider(ns.THIN_SIZE, " px", "Thinner", "Thicker"),
+	{ label = "Corner square size", option = setting("squareSize"),
+		help = "How big the four corner squares are with the Squares style. 3 px = the normal size.",
+		slider = sizeSlider(ns.SQUARE_SIZE, " px", "Smaller", "Bigger"),
 		after = function() ns.RedrawMarkers() end },
 }
 
 local STYLE_HELP = {
 	glow = "An outline with a soft glow: dotted for one-time marks, solid for your lists.",
 	dotted = "A dotted outline, no glow.",
-	thin = "A solid outline, no glow. Its thickness is the slider below (2 px = as thick as the dotted one).",
+	thin = "A solid outline, no glow.",
 	squares = "A small square in each corner of the slot, nothing else.",
 }
 
