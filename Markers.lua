@@ -11,11 +11,37 @@
 --   delete suggestion                    hot pink dotted outline
 -- Each of the outline colours can be changed in /av (AutoVendorDB.colors);
 -- markers already drawn pick up a change straight away.
+-- The look above is the "Glow" style. In /av (AutoVendorDB.settings.markerStyle)
+-- every marker but the delete suggestion can be switched to:
+--   Dotted   dotted outline, no glow
+--   Thin     solid outline (as thick as the dotted one), no glow
+--   Squares  a small square in each corner, no outline or glow
+-- and the corner icons can be turned off (AutoVendorDB.settings.markerIcons).
 
 local _, ns = ...
 
 local DASH, GAP, THICKNESS = 4, 3, 2
+local SQUARE = 3 -- the Squares style's corner squares
 local GLOW_SCALE = 1.75 -- the glow texture's bright ring sits well inside its edges
+
+ns.MARKER_STYLES = { -- in the order the settings page shows them
+	{ key = "glow", label = "Glow" },
+	{ key = "dotted", label = "Dotted" },
+	{ key = "thin", label = "Thin" },
+	{ key = "squares", label = "Squares" },
+}
+local STYLE_KNOWN = {}
+for _, s in ipairs(ns.MARKER_STYLES) do STYLE_KNOWN[s.key] = true end
+
+-- The player's marker style, or "glow".
+function ns.MarkerStyle()
+	local saved = AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerStyle
+	return STYLE_KNOWN[saved] and saved or "glow"
+end
+
+local function iconsShown()
+	return not (AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerIcons == false)
+end
 
 ns.MARKER_COLORS = { -- in the order the settings page shows them, 3 per row
 	{ key = "whitelist", label = "Whitelist", default = { 0.9, 0.1, 0.1 } },
@@ -36,14 +62,32 @@ function ns.MarkerColor(key)
 	return DEFAULT_COLOR[key]
 end
 
-local redraws = {} -- one per outline built
+local redraws = {} -- one per outline and corner icon built
+
+-- Redraws every marker already drawn (after a colour, style or icon change).
+function ns.RedrawMarkers()
+	for _, redraw in ipairs(redraws) do redraw() end
+end
 
 -- r = nil puts that marker back to its default colour.
 function ns.SetMarkerColor(key, r, g, b)
 	AutoVendorDB.colors = AutoVendorDB.colors or {}
 	AutoVendorDB.colors[key] = r and { r, g, b } or nil
-	for _, redraw in ipairs(redraws) do redraw() end
+	ns.RedrawMarkers()
 	if ns.RefreshLists then ns.RefreshLists() end
+end
+
+-- Texture number `used` from `pool`, made on `box` the first time, in `color`.
+local function poolTexture(box, pool, used, color)
+	local t = pool[used]
+	if not t then
+		t = box:CreateTexture(nil, "OVERLAY", nil, 7)
+		pool[used] = t
+	end
+	t:SetColorTexture(color[1], color[2], color[3], 1)
+	t:ClearAllPoints()
+	t:Show()
+	return t
 end
 
 -- Lays dashes along one edge of `box`, reusing textures from `pool`. A solid
@@ -55,13 +99,7 @@ local function layoutEdge(box, pool, used, color, horizontal, length, anchor, so
 	local start = math.floor((length - span) / 2)
 	for i = 0, count - 1 do
 		used = used + 1
-		local t = pool[used]
-		if not t then
-			t = box:CreateTexture(nil, "OVERLAY", nil, 7)
-			pool[used] = t
-		end
-		t:SetColorTexture(color[1], color[2], color[3], 1)
-		t:ClearAllPoints()
+		local t = poolTexture(box, pool, used, color)
 		local offset = start + i * (dash + GAP)
 		if horizontal then
 			t:SetSize(dash, THICKNESS)
@@ -70,17 +108,20 @@ local function layoutEdge(box, pool, used, color, horizontal, length, anchor, so
 			t:SetSize(THICKNESS, dash)
 			t:SetPoint(anchor, box, anchor, 0, -offset)
 		end
-		t:Show()
 	end
 	return used
 end
+
+local CORNERS = { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }
 
 -- Returns a frame (show/hide it as a whole) holding an outline around
 -- `anchorTo` and a glow behind it: dotted for one-time marks and the delete
 -- suggestion, solid (`solid` = true) for the permanent lists. `parent` owns
 -- it, so if a parent is hidden (e.g. a Baganator corner widget), the marker
--- hides with it. `colorKey` is one of the ns.MARKER_COLORS keys.
-function ns.CreateOutline(parent, anchorTo, colorKey, solid)
+-- hides with it. `colorKey` is one of the ns.MARKER_COLORS keys. `styled` =
+-- true follows the player's marker style; without it (the delete suggestion)
+-- it always looks the original way.
+function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 	local box = CreateFrame("Frame", nil, parent)
 	box:SetAllPoints(anchorTo)
 	box:SetFrameLevel(anchorTo:GetFrameLevel() + 2)
@@ -95,13 +136,25 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid)
 		local w, h = box:GetSize()
 		if not w or w <= 0 or not h or h <= 0 then return end
 		local color = ns.MarkerColor(colorKey)
+		local style = styled and ns.MarkerStyle() or "glow"
+		glow:SetShown(style == "glow")
 		glow:SetVertexColor(color[1], color[2], color[3], 0.9)
 		glow:SetSize(w * GLOW_SCALE, h * GLOW_SCALE)
 		local used = 0
-		used = layoutEdge(box, pool, used, color, true, w, "TOPLEFT", solid)
-		used = layoutEdge(box, pool, used, color, true, w, "BOTTOMLEFT", solid)
-		used = layoutEdge(box, pool, used, color, false, h, "TOPLEFT", solid)
-		used = layoutEdge(box, pool, used, color, false, h, "TOPRIGHT", solid)
+		if style == "squares" then
+			for _, corner in ipairs(CORNERS) do
+				used = used + 1
+				local t = poolTexture(box, pool, used, color)
+				t:SetSize(SQUARE, SQUARE)
+				t:SetPoint(corner, box, corner)
+			end
+		else
+			local edgeSolid = style == "thin" or (style == "glow" and solid)
+			used = layoutEdge(box, pool, used, color, true, w, "TOPLEFT", edgeSolid)
+			used = layoutEdge(box, pool, used, color, true, w, "BOTTOMLEFT", edgeSolid)
+			used = layoutEdge(box, pool, used, color, false, h, "TOPLEFT", edgeSolid)
+			used = layoutEdge(box, pool, used, color, false, h, "TOPRIGHT", edgeSolid)
+		end
 		for i = used + 1, #pool do pool[i]:Hide() end
 	end
 	box:SetScript("OnSizeChanged", layout)
@@ -113,6 +166,14 @@ end
 
 -- Both corner markers return the small corner frame (which Baganator places
 -- as a corner widget); the outline hangs off it but covers the whole slot.
+-- Turning the icons off hides only the icon, never that frame, so the
+-- outline stays.
+
+local function trackIcon(icon)
+	local function apply() icon:SetShown(iconsShown()) end
+	apply()
+	redraws[#redraws + 1] = apply
+end
 
 -- Protect marker: an X in the corner plus an outline (solid = whitelist).
 function ns.CreateProtectMarker(parent, anchorTo, solid)
@@ -123,7 +184,8 @@ function ns.CreateProtectMarker(parent, anchorTo, solid)
 	local x = xFrame:CreateTexture(nil, "OVERLAY", nil, 7)
 	x:SetAllPoints()
 	x:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
-	ns.CreateOutline(xFrame, anchorTo, solid and "whitelist" or "protectOnce", solid)
+	trackIcon(x)
+	ns.CreateOutline(xFrame, anchorTo, solid and "whitelist" or "protectOnce", solid, true)
 	return xFrame
 end
 
@@ -136,7 +198,8 @@ function ns.CreateSellMarker(parent, anchorTo, solid)
 	local coin = coinFrame:CreateTexture(nil, "OVERLAY", nil, 7)
 	coin:SetAllPoints()
 	coin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
-	ns.CreateOutline(coinFrame, anchorTo, solid and "blacklist" or "sellOnce", solid)
+	trackIcon(coin)
+	ns.CreateOutline(coinFrame, anchorTo, solid and "blacklist" or "sellOnce", solid, true)
 	return coinFrame
 end
 
@@ -149,6 +212,7 @@ function ns.CreateBankMarker(parent, anchorTo, solid)
 	local icon = iconFrame:CreateTexture(nil, "OVERLAY", nil, 7)
 	icon:SetAllPoints()
 	icon:SetTexture("Interface\\Minimap\\Tracking\\Banker")
-	ns.CreateOutline(iconFrame, anchorTo, solid and "bankList" or "bankOnce", solid)
+	trackIcon(icon)
+	ns.CreateOutline(iconFrame, anchorTo, solid and "bankList" or "bankOnce", solid, true)
 	return iconFrame
 end
