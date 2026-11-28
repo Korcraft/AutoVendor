@@ -41,6 +41,11 @@ local OPTIONS = {
 	{ label = "Suggest what to delete (from the slider below)", option = setting("bagSpace"),
 		help = "Names the least valuable item when your bags fill up, and outlines it in pink. Never deletes anything.",
 		after = function() if ns.RescanBagSpace then ns.RescanBagSpace() end end },
+	{ label = "Always suggest grey and white items before gear", option = setting("lowQualityFirst"),
+		help = "Every grey and white item (weapons and armour included) is suggested before any green or better "
+			.. "item, even when the grey or white stack is worth more. Food, drink, potions, reagents and ammo "
+			.. "still come last.",
+		after = function() if ns.RescanBagSpace then ns.RescanBagSpace() end end },
 	{ label = "Suggest deletes and tidy stacks from:", option = setting("suggestAt"),
 		help = "How full your normal bags must be (quivers and profession bags don't count) before AutoVendor "
 			.. "outlines the cheapest item in pink and shows the Delete button (while your bags are open), and "

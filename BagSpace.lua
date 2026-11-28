@@ -13,7 +13,9 @@
 --     items, keys, items with no vendor price (hearthstone and the like), and
 --     anything in a profession bag, quiver or ammo pouch.
 --   * Ordinary items come first, cheapest whole stack (vendor price x count)
---     first. Ties go to the lower quality.
+--     first. Ties go to the lower quality. With "Always suggest grey and
+--     white items before gear" on (AutoVendorDB.settings.lowQualityFirst),
+--     every grey and white item comes before any green or better one.
 --   * Food, drink, potions, reagents and ammo are only suggested when nothing
 --     ordinary is left, since you're probably carrying those on purpose.
 --   * If two partial stacks of the same item could be merged, it says so
@@ -138,11 +140,16 @@ local function describe(bag, slot, info)
 	return e
 end
 
--- Lower sorts first: ordinary, then last-resort; within each, cheaper first,
--- then lower quality, then fewer items. Being marked to sell doesn't change
--- an item's place.
+-- Lower sorts first: ordinary, then last-resort; within each, grey and white
+-- before green and better if that setting is on, then cheaper first, then
+-- lower quality, then fewer items. Being marked to sell doesn't change an
+-- item's place.
 local function better(a, b)
 	if (a.lastResort ~= nil) ~= (b.lastResort ~= nil) then return a.lastResort == nil end
+	if AutoVendorDB.settings.lowQualityFirst then
+		local aLow, bLow = a.quality <= 1, b.quality <= 1
+		if aLow ~= bLow then return aLow end
+	end
 	if a.value ~= b.value then return a.value < b.value end
 	if a.quality ~= b.quality then return a.quality < b.quality end
 	return a.count < b.count
