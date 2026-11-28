@@ -41,6 +41,11 @@ local OPTIONS = {
 	{ label = "Suggest what to delete (from the slider below)", option = setting("bagSpace"),
 		help = "Names the least valuable item when your bags fill up, and outlines it in pink. Never deletes anything.",
 		after = function() if ns.RescanBagSpace then ns.RescanBagSpace() end end },
+	{ label = "Always suggest grey and white items before gear", option = setting("lowQualityFirst"),
+		help = "Every grey and white item (weapons and armour included) is suggested before any green or better "
+			.. "item, even when the grey or white stack is worth more. Food, drink, potions, reagents and ammo "
+			.. "still come last.",
+		after = function() if ns.RescanBagSpace then ns.RescanBagSpace() end end },
 	{ label = "Suggest deletes and tidy stacks from:", option = setting("suggestAt"),
 		help = "How full your normal bags must be (quivers and profession bags don't count) before AutoVendor "
 			.. "outlines the cheapest item in pink and shows the Delete button (while your bags are open), and "
@@ -83,14 +88,97 @@ local OPTIONS = {
 
 -- ---------------------------------------------------------------------------
 -- Marker colours: a swatch per marker kind (click to pick a colour) and a
--- button that puts them all back. See Markers.lua.
+-- button that puts them all back. Under them, the marker style and the
+-- corner icons switch. See Markers.lua.
 -- ---------------------------------------------------------------------------
 
-local COLORS_HEIGHT = 120 -- header + three rows of swatches
+local COLORS_HEIGHT = 200 -- header + three rows of swatches + the style row + the size sliders
+local SLIDERS_Y = 136 -- where the size sliders start, below the colours header
 local swatches = {}
+local styleBoxes = {} -- one per style per page, plus each page's icons switch
+
+-- The marker size sliders, side by side under the style row (ranges in Markers.lua).
+local function sizeSlider(spec, unit, leftText, rightText)
+	return {
+		min = spec.min, max = spec.max, step = spec.step, leftText = leftText, rightText = rightText,
+		describe = function(v) return v .. unit end,
+	}
+end
+local MARKER_SLIDERS = {
+	{ label = "Corner icon size", option = setting("iconSize"),
+		help = "How big the X, coin and bank icons on marked items are. 100% = the normal size.",
+		slider = sizeSlider(ns.ICON_SIZE, "%", "Small", "Large"),
+		after = function() ns.RedrawMarkers() end },
+	{ label = "Thin outline thickness", option = setting("thinSize"),
+		help = "How thick the outline is with the Thin marker style. 2 px = as thick as the dotted outline.",
+		slider = sizeSlider(ns.THIN_SIZE, " px", "Thinner", "Thicker"),
+		after = function() ns.RedrawMarkers() end },
+}
+
+local STYLE_HELP = {
+	glow = "An outline with a soft glow: dotted for one-time marks, solid for your lists.",
+	dotted = "A dotted outline, no glow.",
+	thin = "A solid outline, no glow. Its thickness is the slider below (2 px = as thick as the dotted one).",
+	squares = "A small square in each corner of the slot, nothing else.",
+}
 
 local function syncSwatches()
 	for _, s in ipairs(swatches) do s.fill:SetColorTexture(unpack(ns.MarkerColor(s.key))) end
+	for _, b in ipairs(styleBoxes) do
+		if b.styleKey then
+			b:SetChecked(b.styleKey == ns.MarkerStyle())
+		else
+			b:SetChecked(AutoVendorDB.settings.markerIcons ~= false)
+		end
+	end
+end
+
+local function boxTooltip(box, title, text)
+	box:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(title, 1, 1, 1)
+		GameTooltip:AddLine(text, nil, nil, nil, true)
+		GameTooltip:Show()
+	end)
+	box:SetScript("OnLeave", function() GameTooltip:Hide() end)
+end
+
+-- "Marker style:" with one box per style (only one ticked at a time), then
+-- the corner icons switch, all on one row at `y`.
+local function buildStyleRow(container, x, y)
+	local label = container:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	label:SetPoint("TOPLEFT", x, y - 6)
+	label:SetText("Marker style:")
+	local previous, gap = label, 8
+	local function addBox(text)
+		local box = CreateFrame("CheckButton", nil, container, "UICheckButtonTemplate")
+		box:SetPoint("LEFT", previous, "RIGHT", gap, 0)
+		box.Text:SetText(text)
+		box.Text:SetFontObject("GameFontHighlight")
+		previous, gap = box.Text, 12
+		styleBoxes[#styleBoxes + 1] = box
+		return box
+	end
+	for _, s in ipairs(ns.MARKER_STYLES) do
+		local box = addBox(s.label)
+		box.styleKey = s.key
+		box:SetScript("OnClick", function()
+			AutoVendorDB.settings.markerStyle = s.key
+			ns.RedrawMarkers()
+			syncSwatches()
+		end)
+		boxTooltip(box, s.label, STYLE_HELP[s.key]
+			.. " For every marker except the pink delete suggestion, which keeps its own look.")
+	end
+	gap = 30
+	local icons = addBox("Corner icons")
+	icons:SetScript("OnClick", function(self)
+		AutoVendorDB.settings.markerIcons = self:GetChecked() and true or false
+		ns.RedrawMarkers()
+		syncSwatches()
+	end)
+	boxTooltip(icons, "Corner icons", "Shows the red X, gold coin and bank icon in the corner of marked items. "
+		.. "Off = only the outline (or squares) in the marker's colour.")
 end
 
 -- Blizzard's colour picker: the newer call where there is one, else the old fields.
@@ -177,6 +265,7 @@ local function buildColors(container, x, y, width)
 		for _, c in ipairs(ns.MARKER_COLORS) do ns.SetMarkerColor(c.key, nil) end
 		syncSwatches()
 	end)
+	buildStyleRow(container, x, y - 22 - 3 * 28)
 	container:HookScript("OnShow", syncSwatches)
 	syncSwatches()
 end
@@ -299,6 +388,10 @@ local function buildPage(container, x, y)
 	end
 	local colorsY = y - row * ROW_SPACING - 12
 	buildColors(container, x + 6, colorsY, LISTS_WIDTH)
+	local half = math.floor((LISTS_WIDTH + 6 - 20) / 2)
+	for i, o in ipairs(MARKER_SLIDERS) do
+		buildSlider(container, o, x + (i - 1) * (half + 20), colorsY - SLIDERS_Y, half)
+	end
 	ns.BuildLists(container, x + 6, colorsY - COLORS_HEIGHT, LISTS_WIDTH)
 	container:HookScript("OnShow", sync)
 	pages[#pages + 1] = container
