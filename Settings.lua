@@ -87,14 +87,33 @@ local OPTIONS = {
 -- corner icons switch. See Markers.lua.
 -- ---------------------------------------------------------------------------
 
-local COLORS_HEIGHT = 150 -- header + three rows of swatches + the style row
+local COLORS_HEIGHT = 200 -- header + three rows of swatches + the style row + the size sliders
+local SLIDERS_Y = 136 -- where the size sliders start, below the colours header
 local swatches = {}
 local styleBoxes = {} -- one per style per page, plus each page's icons switch
+
+-- The marker size sliders, side by side under the style row (ranges in Markers.lua).
+local function sizeSlider(spec, unit, leftText, rightText)
+	return {
+		min = spec.min, max = spec.max, step = spec.step, leftText = leftText, rightText = rightText,
+		describe = function(v) return v .. unit end,
+	}
+end
+local MARKER_SLIDERS = {
+	{ label = "Corner icon size", option = setting("iconSize"),
+		help = "How big the X, coin and bank icons on marked items are. 100% = the normal size.",
+		slider = sizeSlider(ns.ICON_SIZE, "%", "Small", "Large"),
+		after = function() ns.RedrawMarkers() end },
+	{ label = "Thin outline thickness", option = setting("thinSize"),
+		help = "How thick the outline is with the Thin marker style. 2 px = as thick as the dotted outline.",
+		slider = sizeSlider(ns.THIN_SIZE, " px", "Thinner", "Thicker"),
+		after = function() ns.RedrawMarkers() end },
+}
 
 local STYLE_HELP = {
 	glow = "An outline with a soft glow: dotted for one-time marks, solid for your lists.",
 	dotted = "A dotted outline, no glow.",
-	thin = "A solid outline, as thick as the dotted one, no glow.",
+	thin = "A solid outline, no glow. Its thickness is the slider below (2 px = as thick as the dotted one).",
 	squares = "A small square in each corner of the slot, nothing else.",
 }
 
@@ -364,6 +383,10 @@ local function buildPage(container, x, y)
 	end
 	local colorsY = y - row * ROW_SPACING - 12
 	buildColors(container, x + 6, colorsY, LISTS_WIDTH)
+	local half = math.floor((LISTS_WIDTH + 6 - 20) / 2)
+	for i, o in ipairs(MARKER_SLIDERS) do
+		buildSlider(container, o, x + (i - 1) * (half + 20), colorsY - SLIDERS_Y, half)
+	end
 	ns.BuildLists(container, x + 6, colorsY - COLORS_HEIGHT, LISTS_WIDTH)
 	container:HookScript("OnShow", sync)
 	pages[#pages + 1] = container

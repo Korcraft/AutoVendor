@@ -640,7 +640,7 @@ events:SetScript("OnEvent", function(self, event, addonName)
 		AutoVendorCharDB.sell, AutoVendorCharDB.protected = nil, nil
 		for key, default in pairs({ sellGrays = true, sellMarked = true, repair = true, bagSpace = true, deleteButton = true, suggestAt = 100,
 			moveToSpecialBags = true, mergeStacks = true, guardSales = true, guardTrades = true, bankMarked = true,
-			markerStyle = "glow", markerIcons = true }) do
+			markerStyle = "glow", markerIcons = true, iconSize = 100, thinSize = 2 }) do
 			if AutoVendorDB.settings[key] == nil then AutoVendorDB.settings[key] = default end
 		end
 		-- 1.5.0's "always show" switch became the slider's far left.
