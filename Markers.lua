@@ -11,38 +11,49 @@
 --   delete suggestion                    hot pink dotted outline
 -- Each of the outline colours can be changed in /av (AutoVendorDB.colors);
 -- markers already drawn pick up a change straight away.
--- The look above is the "Glow" style. In /av (AutoVendorDB.settings.markerStyle)
--- every marker but the delete suggestion can be switched to:
---   Dotted   dotted outline, no glow
---   Thin     solid outline, no glow
---   Squares  a small square in each corner, no outline or glow
--- and the corner icons can be turned off (AutoVendorDB.settings.markerIcons).
--- Two sliders there set the outline's thickness for every style with one
--- (.borderSize, px) and the size of the Squares style's squares
--- (.squareSize, px). The delete suggestion always keeps the original look.
+-- The outlines above are the "Default" style. In /av
+-- (AutoVendorDB.settings.markerStyle) every marker but the delete suggestion
+-- can be switched to:
+--   Dotted   dotted outline
+--   Thin     solid outline
+--   Brackets an L in each corner (8 px arms)
+--   Slits    a short line (12 px) in the middle of each edge
+--   Squares  a small square in each corner, no outline
+-- The glow can be turned off for any style (.markerGlow), and the corner
+-- icons too (.markerIcons). A slider sets the outline's thickness
+-- (.borderSize, px), or with Squares the squares' size (.squareSize, px).
+-- The delete suggestion always keeps the original look, glow included.
 
 local _, ns = ...
 
 local DASH, GAP, THICKNESS = 4, 3, 2 -- THICKNESS: the delete suggestion's outline
+local BRACKET = 8 -- the Brackets style's arm length
+local SLIT = 12 -- the Slits style's line length
 local GLOW_SCALE = 1.75 -- the glow texture's bright ring sits well inside its edges
 
 ns.MARKER_STYLES = { -- in the order the settings page shows them
-	{ key = "glow", label = "Glow" },
+	{ key = "default", label = "Default" },
 	{ key = "dotted", label = "Dotted" },
 	{ key = "thin", label = "Thin" },
+	{ key = "brackets", label = "Brackets" },
+	{ key = "slits", label = "Slits" },
 	{ key = "squares", label = "Squares" },
 }
 local STYLE_KNOWN = {}
 for _, s in ipairs(ns.MARKER_STYLES) do STYLE_KNOWN[s.key] = true end
 
--- The player's marker style, or "glow".
+-- The player's marker style, or "default".
 function ns.MarkerStyle()
 	local saved = AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerStyle
-	return STYLE_KNOWN[saved] and saved or "glow"
+	return STYLE_KNOWN[saved] and saved or "default"
 end
 
 local function iconsShown()
 	return not (AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerIcons == false)
+end
+
+local function glowShown()
+	return not (AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerGlow == false)
 end
 
 -- The two sliders' ranges (Settings.lua builds them from these).
@@ -125,6 +136,7 @@ local function layoutEdge(box, pool, used, color, horizontal, length, anchor, so
 end
 
 local CORNERS = { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }
+local EDGES = { "TOP", "BOTTOM", "LEFT", "RIGHT" }
 
 -- Returns a frame (show/hide it as a whole) holding an outline around
 -- `anchorTo` and a glow behind it: dotted for one-time marks and the delete
@@ -148,11 +160,12 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 		local w, h = box:GetSize()
 		if not w or w <= 0 or not h or h <= 0 then return end
 		local color = ns.MarkerColor(colorKey)
-		local style = styled and ns.MarkerStyle() or "glow"
-		glow:SetShown(style == "glow")
+		local style = styled and ns.MarkerStyle() or "default"
+		glow:SetShown(not styled or glowShown())
 		glow:SetVertexColor(color[1], color[2], color[3], 0.9)
 		glow:SetSize(w * GLOW_SCALE, h * GLOW_SCALE)
 		local used = 0
+		local thickness = styled and sizeSetting("borderSize", ns.BORDER_SIZE) or THICKNESS
 		if style == "squares" then
 			local size = sizeSetting("squareSize", ns.SQUARE_SIZE)
 			for _, corner in ipairs(CORNERS) do
@@ -161,9 +174,25 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 				t:SetSize(size, size)
 				t:SetPoint(corner, box, corner)
 			end
+		elseif style == "brackets" then
+			-- Two arms from each corner, one along each edge.
+			for _, corner in ipairs(CORNERS) do
+				for _, horizontal in ipairs({ true, false }) do
+					used = used + 1
+					local t = poolTexture(box, pool, used, color)
+					if horizontal then t:SetSize(BRACKET, thickness) else t:SetSize(thickness, BRACKET) end
+					t:SetPoint(corner, box, corner)
+				end
+			end
+		elseif style == "slits" then
+			for _, edge in ipairs(EDGES) do
+				used = used + 1
+				local t = poolTexture(box, pool, used, color)
+				if edge == "TOP" or edge == "BOTTOM" then t:SetSize(SLIT, thickness) else t:SetSize(thickness, SLIT) end
+				t:SetPoint(edge, box, edge)
+			end
 		else
-			local edgeSolid = style == "thin" or (style == "glow" and solid)
-			local thickness = styled and sizeSetting("borderSize", ns.BORDER_SIZE) or THICKNESS
+			local edgeSolid = style == "thin" or (style == "default" and solid)
 			used = layoutEdge(box, pool, used, color, true, w, "TOPLEFT", edgeSolid, thickness)
 			used = layoutEdge(box, pool, used, color, true, w, "BOTTOMLEFT", edgeSolid, thickness)
 			used = layoutEdge(box, pool, used, color, false, h, "TOPLEFT", edgeSolid, thickness)
