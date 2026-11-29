@@ -638,9 +638,14 @@ events:SetScript("OnEvent", function(self, event, addonName)
 		AutoVendorCharDB = AutoVendorCharDB or {}
 		AutoVendorCharDB.once = AutoVendorCharDB.once or {}
 		AutoVendorCharDB.sell, AutoVendorCharDB.protected = nil, nil
+		-- Up to 1.7.1 the glow came only with the "glow" style (now "default");
+		-- it's its own switch now. Whoever had picked another style keeps no glow.
+		local s = AutoVendorDB.settings
+		if s.markerGlow == nil then s.markerGlow = s.markerStyle == nil or s.markerStyle == "glow" end
+		if s.markerStyle == "glow" then s.markerStyle = "default" end
 		for key, default in pairs({ sellGrays = true, sellMarked = true, repair = true, bagSpace = true, deleteButton = true, suggestAt = 100,
 			moveToSpecialBags = true, mergeStacks = true, guardSales = true, guardTrades = true, bankMarked = true,
-			markerStyle = "glow", markerIcons = true, borderSize = 2, squareSize = 3, lowQualityFirst = false }) do
+			markerStyle = "default", markerGlow = true, markerIcons = true, borderSize = 2, squareSize = 3, lowQualityFirst = false }) do
 			if AutoVendorDB.settings[key] == nil then AutoVendorDB.settings[key] = default end
 		end
 		-- 1.5.0's "always show" switch became the slider's far left.

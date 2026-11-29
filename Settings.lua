@@ -88,16 +88,20 @@ local OPTIONS = {
 
 -- ---------------------------------------------------------------------------
 -- Marker colours: a swatch per marker kind (click to pick a colour) and a
--- button that puts them all back. Under them, the marker style and the
--- corner icons switch. See Markers.lua.
+-- button that puts them all back. Under them, the marker style dropdown with
+-- its size slider beside it, then the glow and corner icons switches. See
+-- Markers.lua.
 -- ---------------------------------------------------------------------------
 
-local COLORS_HEIGHT = 200 -- header + three rows of swatches + the style row + the size sliders
-local SLIDERS_Y = 136 -- where the size sliders start, below the colours header
+local COLORS_HEIGHT = 200 -- header + three rows of swatches + the style rows
+local STYLE_Y = 22 + 3 * 28 -- the style dropdown's row, below the colours header
+local SLIDER_X = 260 -- the size slider, right of the dropdown
 local swatches = {}
-local styleBoxes = {} -- one per style per page, plus each page's icons switch
+local styleBoxes = {} -- each page's glow and corner icons switches
+local styleDropdowns = {} -- one per page
+local sizeHolders = {} -- each page's two size sliders; one shows, depending on the style
 
--- The marker size sliders, side by side under the style row (ranges in Markers.lua).
+-- The size sliders: one at a time beside the dropdown (ranges in Markers.lua).
 local function sizeSlider(spec, unit, leftText, rightText)
 	return {
 		min = spec.min, max = spec.max, step = spec.step, leftText = leftText, rightText = rightText,
@@ -106,32 +110,42 @@ local function sizeSlider(spec, unit, leftText, rightText)
 end
 local MARKER_SLIDERS = {
 	{ label = "Border outline", option = setting("borderSize"),
-		help = "How thick the outline around marked items is, with the Glow, Dotted and Thin styles. "
-			.. "2 px = the normal thickness. The pink delete suggestion keeps its own outline.",
+		help = "How thick the outline (or the brackets or ticks) around marked items is. 2 px = the normal thickness. "
+			.. "The pink delete suggestion keeps its own outline.",
 		slider = sizeSlider(ns.BORDER_SIZE, " px", "Thinner", "Thicker"),
 		after = function() ns.RedrawMarkers() end },
-	{ label = "Corner square size", option = setting("squareSize"),
-		help = "How big the four corner squares are with the Squares style. 3 px = the normal size.",
+	{ label = "Corner square size", option = setting("squareSize"), squares = true,
+		help = "How big the four corner squares are. 3 px = the normal size.",
 		slider = sizeSlider(ns.SQUARE_SIZE, " px", "Smaller", "Bigger"),
 		after = function() ns.RedrawMarkers() end },
 }
 
 local STYLE_HELP = {
-	glow = "An outline with a soft glow: dotted for one-time marks, solid for your lists.",
-	dotted = "A dotted outline, no glow.",
-	thin = "A solid outline, no glow.",
-	squares = "A small square in each corner of the slot, nothing else.",
+	default = "Dotted outline for one-time marks, solid for your lists.",
+	dotted = "Dotted outline for every mark.",
+	thin = "Solid outline for every mark.",
+	brackets = "An L in each corner of the slot.",
+	ticks = "A short line in the middle of each edge of the slot.",
+	squares = "A small square in each corner of the slot, no outline.",
+}
+
+-- The sample slots beside the style switches: a one-time mark and two list
+-- marks, so all three corner icons and both outlines of the Default style show.
+local SAMPLES = {
+	{ label = "Protect once", how = "Alt+right-click in your bags.", itemID = 6948, -- Hearthstone
+		create = ns.CreateProtectMarker, solid = false },
+	{ label = "Blacklist", how = "Ctrl+Alt+left-click in your bags.", itemID = 25, -- Worn Shortsword
+		create = ns.CreateSellMarker, solid = true },
+	{ label = "Bank list", how = "Shift+Alt+left-click in your bags.", itemID = 2589, -- Linen Cloth
+		create = ns.CreateBankMarker, solid = true },
 }
 
 local function syncSwatches()
 	for _, s in ipairs(swatches) do s.fill:SetColorTexture(unpack(ns.MarkerColor(s.key))) end
-	for _, b in ipairs(styleBoxes) do
-		if b.styleKey then
-			b:SetChecked(b.styleKey == ns.MarkerStyle())
-		else
-			b:SetChecked(AutoVendorDB.settings.markerIcons ~= false)
-		end
-	end
+	for _, b in ipairs(styleBoxes) do b:SetChecked(AutoVendorDB.settings[b.settingKey] ~= false) end
+	for _, d in ipairs(styleDropdowns) do if d.GenerateMenu then d:GenerateMenu() end end
+	local squares = ns.MarkerStyle() == "squares"
+	for _, h in ipairs(sizeHolders) do h:SetShown(h.squares == squares) end
 end
 
 local function boxTooltip(box, title, text)
@@ -144,42 +158,76 @@ local function boxTooltip(box, title, text)
 	box:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
--- "Marker style:" with one box per style (only one ticked at a time), then
--- the corner icons switch, all on one row at `y`.
+-- "Marker style:" and its dropdown on the row at `y` (the size slider goes to
+-- its right, built in buildPage), then the glow and corner icons switches.
 local function buildStyleRow(container, x, y)
 	local label = container:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	label:SetPoint("TOPLEFT", x, y - 6)
 	label:SetText("Marker style:")
-	local previous, gap = label, 8
-	local function addBox(text)
+	local dropdown = CreateFrame("DropdownButton", nil, container, "WowStyle1DropdownTemplate")
+	dropdown:SetWidth(150)
+	dropdown:SetPoint("TOPLEFT", x + 90, y)
+	dropdown:SetupMenu(function(_, root)
+		for _, s in ipairs(ns.MARKER_STYLES) do
+			root:CreateRadio(s.label, function() return ns.MarkerStyle() == s.key end, function()
+				AutoVendorDB.settings.markerStyle = s.key
+				ns.RedrawMarkers()
+				syncSwatches()
+			end, s.key)
+		end
+	end)
+	local lines = {}
+	for _, s in ipairs(ns.MARKER_STYLES) do lines[#lines + 1] = s.label .. ": " .. STYLE_HELP[s.key] end
+	dropdown:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Marker style", 1, 1, 1)
+		for _, line in ipairs(lines) do GameTooltip:AddLine(line, nil, nil, nil, true) end
+		GameTooltip:AddLine("For every marker except the pink delete suggestion, which keeps its own look.",
+			nil, nil, nil, true)
+		GameTooltip:Show()
+	end)
+	dropdown:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	styleDropdowns[#styleDropdowns + 1] = dropdown
+
+	local previous
+	local function addBox(text, key, help)
 		local box = CreateFrame("CheckButton", nil, container, "UICheckButtonTemplate")
-		box:SetPoint("LEFT", previous, "RIGHT", gap, 0)
+		if previous then
+			box:SetPoint("LEFT", previous, "RIGHT", 30, 0)
+		else
+			box:SetPoint("TOPLEFT", x - 4, y - 52)
+		end
 		box.Text:SetText(text)
 		box.Text:SetFontObject("GameFontHighlight")
-		previous, gap = box.Text, 12
-		styleBoxes[#styleBoxes + 1] = box
-		return box
-	end
-	for _, s in ipairs(ns.MARKER_STYLES) do
-		local box = addBox(s.label)
-		box.styleKey = s.key
-		box:SetScript("OnClick", function()
-			AutoVendorDB.settings.markerStyle = s.key
+		box.settingKey = key
+		box:SetScript("OnClick", function(self)
+			AutoVendorDB.settings[key] = self:GetChecked() and true or false
 			ns.RedrawMarkers()
 			syncSwatches()
 		end)
-		boxTooltip(box, s.label, STYLE_HELP[s.key]
-			.. " For every marker except the pink delete suggestion, which keeps its own look.")
+		boxTooltip(box, text, help)
+		previous = box.Text
+		styleBoxes[#styleBoxes + 1] = box
 	end
-	gap = 30
-	local icons = addBox("Corner icons")
-	icons:SetScript("OnClick", function(self)
-		AutoVendorDB.settings.markerIcons = self:GetChecked() and true or false
-		ns.RedrawMarkers()
-		syncSwatches()
-	end)
-	boxTooltip(icons, "Corner icons", "Shows the red X, gold coin and bank icon in the corner of marked items. "
+	addBox("Glow", "markerGlow", "A soft glow behind marked items, with any style. "
+		.. "The pink delete suggestion always keeps its glow.")
+	addBox("Corner icons", "markerIcons", "Shows the red X, gold coin and bank icon in the corner of marked items. "
 		.. "Off = only the outline (or squares) in the marker's colour.")
+
+	-- Samples beside the switches, drawn by the same code as the bag markers,
+	-- so they follow every style, size, glow, icon and colour change live.
+	local getItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+	for i, sample in ipairs(SAMPLES) do
+		local slot = CreateFrame("Frame", nil, container)
+		slot:SetSize(37, 37)
+		slot:SetPoint("TOPLEFT", x + SLIDER_X + (i - 1) * 50, y - 50)
+		local icon = slot:CreateTexture(nil, "ARTWORK")
+		icon:SetAllPoints()
+		icon:SetTexture(select(5, getItemInfoInstant(sample.itemID)) or "Interface\\Icons\\INV_Misc_QuestionMark")
+		sample.create(slot, slot, sample.solid)
+		slot:EnableMouse(true)
+		boxTooltip(slot, "Sample: " .. sample.label, sample.how)
+	end
 end
 
 -- Blizzard's colour picker: the newer call where there is one, else the old fields.
@@ -266,7 +314,7 @@ local function buildColors(container, x, y, width)
 		for _, c in ipairs(ns.MARKER_COLORS) do ns.SetMarkerColor(c.key, nil) end
 		syncSwatches()
 	end)
-	buildStyleRow(container, x, y - 22 - 3 * 28)
+	buildStyleRow(container, x, y - STYLE_Y)
 	container:HookScript("OnShow", syncSwatches)
 	syncSwatches()
 end
@@ -389,10 +437,17 @@ local function buildPage(container, x, y)
 	end
 	local colorsY = y - row * ROW_SPACING - 12
 	buildColors(container, x + 6, colorsY, LISTS_WIDTH)
-	local half = math.floor((LISTS_WIDTH + 6 - 20) / 2)
-	for i, o in ipairs(MARKER_SLIDERS) do
-		buildSlider(container, o, x + (i - 1) * (half + 20), colorsY - SLIDERS_Y, half)
+	-- Both size sliders sit in the same spot beside the style dropdown, each
+	-- in its own frame; syncSwatches shows the one for the current style.
+	for _, o in ipairs(MARKER_SLIDERS) do
+		local holder = CreateFrame("Frame", nil, container)
+		holder:SetAllPoints()
+		holder.sliders = container.sliders -- buildSlider adds its sync here
+		holder.squares = o.squares == true
+		buildSlider(holder, o, x + SLIDER_X, colorsY - STYLE_Y + 2, LISTS_WIDTH + 6 - SLIDER_X)
+		sizeHolders[#sizeHolders + 1] = holder
 	end
+	syncSwatches()
 	ns.BuildLists(container, x + 6, colorsY - COLORS_HEIGHT, LISTS_WIDTH)
 	container:HookScript("OnShow", sync)
 	pages[#pages + 1] = container
