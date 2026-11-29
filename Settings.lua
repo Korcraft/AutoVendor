@@ -110,7 +110,7 @@ local function sizeSlider(spec, unit, leftText, rightText)
 end
 local MARKER_SLIDERS = {
 	{ label = "Border outline", option = setting("borderSize"),
-		help = "How thick the outline (or the brackets or ticks) around marked items is. 2 px = the normal thickness. "
+		help = "How thick the outline (or the brackets or slits) around marked items is. 2 px = the normal thickness. "
 			.. "The pink delete suggestion keeps its own outline.",
 		slider = sizeSlider(ns.BORDER_SIZE, " px", "Thinner", "Thicker"),
 		after = function() ns.RedrawMarkers() end },
@@ -125,7 +125,7 @@ local STYLE_HELP = {
 	dotted = "Dotted outline for every mark.",
 	thin = "Solid outline for every mark.",
 	brackets = "An L in each corner of the slot.",
-	ticks = "A short line in the middle of each edge of the slot.",
+	slits = "A short line in the middle of each edge of the slot.",
 	squares = "A small square in each corner of the slot, no outline.",
 }
 

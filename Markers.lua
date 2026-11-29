@@ -16,8 +16,8 @@
 -- can be switched to:
 --   Dotted   dotted outline
 --   Thin     solid outline
---   Brackets an L in each corner (5 px arms)
---   Ticks    a short line (8 px) in the middle of each edge
+--   Brackets an L in each corner (8 px arms)
+--   Slits    a short line (12 px) in the middle of each edge
 --   Squares  a small square in each corner, no outline
 -- The glow can be turned off for any style (.markerGlow), and the corner
 -- icons too (.markerIcons). A slider sets the outline's thickness
@@ -27,8 +27,8 @@
 local _, ns = ...
 
 local DASH, GAP, THICKNESS = 4, 3, 2 -- THICKNESS: the delete suggestion's outline
-local BRACKET = 5 -- the Brackets style's arm length
-local TICK = 8 -- the Ticks style's line length
+local BRACKET = 8 -- the Brackets style's arm length
+local SLIT = 12 -- the Slits style's line length
 local GLOW_SCALE = 1.75 -- the glow texture's bright ring sits well inside its edges
 
 ns.MARKER_STYLES = { -- in the order the settings page shows them
@@ -36,7 +36,7 @@ ns.MARKER_STYLES = { -- in the order the settings page shows them
 	{ key = "dotted", label = "Dotted" },
 	{ key = "thin", label = "Thin" },
 	{ key = "brackets", label = "Brackets" },
-	{ key = "ticks", label = "Ticks" },
+	{ key = "slits", label = "Slits" },
 	{ key = "squares", label = "Squares" },
 }
 local STYLE_KNOWN = {}
@@ -184,11 +184,11 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 					t:SetPoint(corner, box, corner)
 				end
 			end
-		elseif style == "ticks" then
+		elseif style == "slits" then
 			for _, edge in ipairs(EDGES) do
 				used = used + 1
 				local t = poolTexture(box, pool, used, color)
-				if edge == "TOP" or edge == "BOTTOM" then t:SetSize(TICK, thickness) else t:SetSize(thickness, TICK) end
+				if edge == "TOP" or edge == "BOTTOM" then t:SetSize(SLIT, thickness) else t:SetSize(thickness, SLIT) end
 				t:SetPoint(edge, box, edge)
 			end
 		else
