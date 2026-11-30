@@ -21,7 +21,11 @@ local _, ns = ...
 
 local PREFIX = "|cff33ff99AutoVendor|r "
 ns.PREFIX = PREFIX
-local FIRST_BAG, LAST_BAG = 0, 4
+-- Bag 5 is the reagent bag's own slot on Forever (Baganator treats it the
+-- same way): marks, selling and banking cover it too, so a marked item in the
+-- reagent bag sells (and its one-time mark isn't dropped as "gone").
+local FIRST_BAG = 0
+local LAST_BAG = (Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag) or 4
 local QUALITY_POOR = (Enum and Enum.ItemQuality and Enum.ItemQuality.Poor) or 0
 
 -- Sold in small batches because the server can drop a burst of sales.
@@ -273,7 +277,7 @@ local function sellPass(id, state)
 	local now = GetTime()
 	local soldThisPass, moreToDo = 0, false
 	for bag = FIRST_BAG, LAST_BAG do
-		for slot = 1, C_Container.GetContainerNumSlots(bag) do
+		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
 			local info = C_Container.GetContainerItemInfo(bag, slot)
 			local key = bag .. ":" .. slot
 			local sent = state.sent[key]

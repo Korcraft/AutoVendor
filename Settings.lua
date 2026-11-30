@@ -64,7 +64,7 @@ local OPTIONS = {
 	{ label = "Show a Delete button beside your bags", option = setting("deleteButton"),
 		help = "While an item is outlined in pink, a Delete button sits beside your open bags. Each click deletes "
 			.. "the pink item and the next cheapest lights up, so you can keep clicking until you have the space. "
-			.. "Rare and better items ask first. Gone with your bags." },
+			.. "Rare and better items ask first. With a vendor open it becomes a Sell button that sells the pink item instead." },
 	{ label = "Buy back whitelisted items sold by mistake", option = setting("guardSales"),
 		help = "If you sell a whitelisted item to a vendor by hand, it's bought straight back. "
 			.. "Take it off the whitelist first to sell it on purpose." },

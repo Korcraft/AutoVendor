@@ -1,13 +1,16 @@
 -- BagSpace: when your bags fill up, names the item you'd lose the least by
 -- deleting. It never deletes anything itself.
 --
--- Open your bags while they're full and the cheapest item gets a pink
--- outline. Delete it and the next cheapest lights up, and so on, until you
--- close your bags. Next time they're full and you open them, it starts again.
+-- Open your bags while they're as full as the /av slider says and the
+-- cheapest item gets a pink outline, with a Delete button beside the bags (a
+-- Sell button while a vendor is open). Delete it and the next cheapest lights
+-- up, for as long as the bags stay that full.
 --
 -- How it picks:
---   * Items marked to sell (Alt+left-click or blacklist) get no head start:
---     they rank by price like everything else.
+--   * Items marked to sell (blacklist or sell once) go to the vendor anyway,
+--     so they come last of all, and are only suggested once the bags are
+--     completely full and nothing else is left. Marking the pink item to sell
+--     moves the suggestion on to the next one.
 --   * Never suggested: protected or whitelisted items, gathering and
 --     profession tools (skinning knife, mining pick, fishing poles...), quest
 --     items, keys, items with no vendor price (hearthstone and the like), and
@@ -140,12 +143,20 @@ local function describe(bag, slot, info)
 	return e
 end
 
--- Lower sorts first: ordinary, then last-resort; within each, grey and white
--- before green and better if that setting is on, then cheaper first, then
--- lower quality, then fewer items. Being marked to sell doesn't change an
--- item's place.
+-- 0 = ordinary, 1 = last resort (food, potions...), 2 = marked to sell
+-- (blacklist or sell once): those go at the next vendor anyway, so they're
+-- only suggested when nothing else is left -- and then only once the bags are
+-- completely full (see rescan).
+local function tier(e)
+	if e.marked then return 2 end
+	return e.lastResort and 1 or 0
+end
+
+-- Lower sorts first: by tier; within each, grey and white before green and
+-- better if that setting is on, then cheaper first, then lower quality, then
+-- fewer items.
 local function better(a, b)
-	if (a.lastResort ~= nil) ~= (b.lastResort ~= nil) then return a.lastResort == nil end
+	if tier(a) ~= tier(b) then return tier(a) < tier(b) end
 	if AutoVendorDB.settings.lowQualityFirst then
 		local aLow, bLow = a.quality <= 1, b.quality <= 1
 		if aLow ~= bLow then return aLow end
@@ -234,9 +245,8 @@ local function keyOf(e)
 end
 
 -- ---------------------------------------------------------------------------
--- Delete mode: starts when your bags are full and a bag window is open. It
--- then keeps pointing at the next cheapest item after each delete -- even
--- once there's free space -- until you close your bags.
+-- Delete mode: on while a bag window is open and the bags are as full as the
+-- /av slider says. It follows the slider live: free enough space and it goes.
 -- ---------------------------------------------------------------------------
 
 local bagOpen = false
@@ -320,12 +330,14 @@ local function rescan()
 	local old = keyOf(candidate)
 	if not bagOpen then
 		deleteMode = false
-	elseif thresholdReached(free) and not (ns.IsTidying and ns.IsTidying()) then
-		-- Starts once the bags are as full as the slider says (after tidying),
-		-- then stays on until the bags close.
-		deleteMode = true
+	elseif not (ns.IsTidying and ns.IsTidying()) then
+		-- Waits for tidying to finish, then follows the slider.
+		deleteMode = thresholdReached(free)
 	end
 	candidate = (deleteMode and ns.BagSpaceEnabled()) and ranked[1] or nil
+	-- Everything left is marked to sell: suggest one only when the bags are
+	-- completely full; until then it can wait for the vendor.
+	if candidate and candidate.marked and free > 0 then candidate = nil end
 	local wasFree = freeSlots
 	freeSlots = free
 	if keyOf(candidate) ~= old then ns.RefreshVisuals() end
@@ -336,14 +348,20 @@ ns.RescanBagSpace = rescan
 -- ---------------------------------------------------------------------------
 -- Delete button: sits beside the open bag window while there's a pink
 -- suggestion. Each click deletes the suggested item; the next cheapest then
--- lights up, so clicking again deletes that one, until you close your bags.
+-- lights up, so clicking again deletes that one, while the bags stay that full.
+-- With a vendor open it is a Sell button instead and sells the item.
 -- The game only lets an addon delete from a real click, so it's always one
 -- item per click -- never several at once, never on its own.
 -- ---------------------------------------------------------------------------
 
 local RARE = 3
 local deleteButton
-local deletedKey -- the slot just deleted, so a fast double click can't hit it twice
+local deletedKey -- the slot just deleted or sold, so a fast double click can't hit it twice
+
+-- While a vendor is open the button sells the item instead of deleting it.
+local function merchantOpen()
+	return MerchantFrame and MerchantFrame:IsShown()
+end
 
 function ns.DeleteButtonEnabled()
 	return AutoVendorDB == nil or AutoVendorDB.settings == nil or AutoVendorDB.settings.deleteButton ~= false
@@ -391,10 +409,31 @@ StaticPopupDialogs["AUTOVENDOR_CONFIRM_DELETE"] = {
 	preferredIndex = 3,
 }
 
+-- Sells `e` to the open vendor (it can be bought back from the vendor's
+-- Buyback tab, so no confirmation).
+local function sellEntry(e)
+	if not e or keyOf(e) ~= keyOf(candidate) or not merchantOpen() then return end
+	local info = C_Container.GetContainerItemInfo(e.bag, e.slot)
+	if not (info and info.itemID == e.itemID) or info.isLocked or ns.isProtected(e.itemID, e.bag, e.slot)
+		or ns.isBankMarked(e.itemID, e.bag, e.slot) then
+		rescan()
+		return
+	end
+	if GetCursorInfo() then
+		print(ns.PREFIX .. "Put down what's on your cursor first.")
+		return
+	end
+	C_Container.UseContainerItem(e.bag, e.slot)
+	deletedKey = keyOf(e)
+	print(ns.PREFIX .. "Sold " .. describeChoice(e) .. ".")
+end
+
 local function onDeleteClick()
 	local e = candidate
 	if not e or keyOf(e) == deletedKey then return end
-	if (e.quality or 1) >= RARE then
+	if merchantOpen() then
+		sellEntry(e)
+	elseif (e.quality or 1) >= RARE then
 		StaticPopup_Show("AUTOVENDOR_CONFIRM_DELETE", describeChoice(e), nil, e)
 	else
 		deleteEntry(e)
@@ -416,12 +455,19 @@ local function createDeleteButton()
 	b:SetScript("OnClick", onDeleteClick)
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine("Delete the pink-outlined item", 1, 1, 1)
+		local selling = merchantOpen()
+		GameTooltip:AddLine(selling and "Sell the pink-outlined item" or "Delete the pink-outlined item", 1, 1, 1)
 		if candidate then
 			GameTooltip:AddLine(describeChoice(candidate), nil, nil, nil, true)
 		end
-		GameTooltip:AddLine("Deletes it for good. The next cheapest item then lights up; "
-			.. "click again to delete that one too. Closes with your bags.", nil, nil, nil, true)
+		if selling then
+			GameTooltip:AddLine("Sells it to this vendor (you can buy it back from the Buyback tab). "
+				.. "The next cheapest item then lights up; click again to sell that one too.", nil, nil, nil, true)
+		else
+			GameTooltip:AddLine("Deletes it for good. The next cheapest item then lights up; "
+				.. "click again to delete that one too, while your bags stay as full as the /av slider says.",
+				nil, nil, nil, true)
+		end
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -443,6 +489,8 @@ local function updateDeleteButton()
 		and C_Container.GetContainerItemInfo(candidate.bag, candidate.slot).iconFileID or nil)
 	if deletedKey and keyOf(candidate) ~= deletedKey then deletedKey = nil end
 	deleteButton:SetEnabled(keyOf(candidate) ~= deletedKey)
+	local label = merchantOpen() and "Sell" or "Delete"
+	if deleteButton:GetText() ~= label then deleteButton:SetText(label) end
 	deleteButton:Show()
 end
 
@@ -464,9 +512,6 @@ function ns.GetDeleteSuggestion()
 	return candidate
 end
 
-local function merchantOpen()
-	return MerchantFrame and MerchantFrame:IsShown()
-end
 
 -- ---------------------------------------------------------------------------
 -- Copyable report window (/autovendor space)

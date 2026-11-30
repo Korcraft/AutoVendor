@@ -15,14 +15,14 @@ A small World of Warcraft addon (WoW Forever client).
 - **Combine stacks:** when your normal bags fill up (or are as full as the slider says, see below), partial stacks of the same item are merged first (including into a partial stack in your quiver or a profession bag), if that frees a slot.
 - **Special bags:** when your normal bags fill up (or are as full as the slider says), items that belong in a special bag (ammo in a quiver or ammo pouch, leather in a leatherworking bag, herbs in an herb bag...) are moved there automatically if it has a free slot.
 - **Bags full?** AutoVendor tells you the least valuable item to delete. Only your normal bags count - special bags are ignored:
-  - always the cheapest whole stack (vendor price x count); marking something to sell doesn't move it up
+  - always the cheapest whole stack (vendor price x count). Items marked to sell (blacklist or sell once) go to the vendor anyway, so they come last: mark the pink item to sell and the next one lights up. They're only suggested once your bags are completely full and nothing else is left
   - "Always suggest grey and white items before gear" in /av (off by default): every grey and white item (weapons and armour included) comes before any green or better item, whatever their prices
   - never suggests protected items, profession/gathering tools (skinning knife, mining pick, fishing poles...), quest items, keys, or items with no vendor price
   - food, drink, potions, reagents and ammo are only suggested as a last resort
   - if two partial stacks can be merged, it tells you that first
-  - open your bags while they're full and the cheapest item gets a hot pink outline (default bags and Baganator) and a tooltip line; delete it and the next cheapest lights up, and so on until you close your bags
+  - open your bags while they're full and the cheapest item gets a hot pink outline (default bags and Baganator) and a tooltip line; delete it and the next cheapest lights up, and so on while your bags stay as full as the slider says
   - **When to start:** the "Suggest deletes and tidy stacks from" slider in /av sets how full your normal bags must be first: all the way left = always, all the way right = only when full (the default), in 10% steps. Combining stacks and moving into special bags follow the same slider. Early tidying waits until your bags have been still for 2 seconds, never runs while you hold an item, in combat, or with a vendor, bank, trade or mail window open, and never touches an item you split by hand in the last 2 minutes.
-  - a **Delete** button sits beside your open bags while something is outlined: each click deletes the pink item, then the next one lights up, so keep clicking until you have room. One item per click; rare or better asks first. Turn it off in /av
+  - a **Delete** button sits beside your open bags while something is outlined: each click deletes the pink item, then the next one lights up, so keep clicking until you have room. One item per click; rare or better asks first. With a vendor open it becomes a **Sell** button that sells the pink item instead. Turn it off in /av
   - it never deletes anything itself
 
 ## Settings
