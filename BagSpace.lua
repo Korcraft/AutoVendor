@@ -443,7 +443,6 @@ end
 local function createDeleteButton()
 	local b = CreateFrame("Button", "AutoVendorDeleteButton", UIParent, "UIPanelButtonTemplate")
 	b:SetSize(110, 24)
-	b:SetFrameStrata("HIGH")
 	b:SetText("Delete")
 	-- The item's icon, outlined like its slot in the bag (same colour setting).
 	local iconFrame = CreateFrame("Frame", nil, b)
@@ -483,6 +482,12 @@ local function updateDeleteButton()
 	end
 	deleteButton = deleteButton or createDeleteButton()
 	deleteButton:ClearAllPoints()
+	-- Same layer as the bag window, so anything that covers the bags (the
+	-- world map, for one) covers the button too.
+	if deleteButton:GetFrameStrata() ~= bagFrame:GetFrameStrata() then
+		deleteButton:SetFrameStrata(bagFrame:GetFrameStrata())
+	end
+	deleteButton:SetFrameLevel(bagFrame:GetFrameLevel() + 5)
 	-- Left of the bag window's top-left corner; the icon sits left of the button.
 	deleteButton:SetPoint("TOPRIGHT", bagFrame, "TOPLEFT", -4, -24)
 	deleteButton.icon:SetTexture(C_Container.GetContainerItemInfo(candidate.bag, candidate.slot)
