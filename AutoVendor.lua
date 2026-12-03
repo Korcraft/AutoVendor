@@ -645,11 +645,13 @@ events:SetScript("OnEvent", function(self, event, addonName)
 		-- Up to 1.7.1 the glow came only with the "glow" style (now "default");
 		-- it's its own switch now. Whoever had picked another style keeps no glow.
 		local s = AutoVendorDB.settings
-		if s.markerGlow == nil then s.markerGlow = s.markerStyle == nil or s.markerStyle == "glow" end
-		if s.markerStyle == "glow" then s.markerStyle = "default" end
+		if s.markerStyle ~= nil and s.markerGlow == nil then s.markerGlow = s.markerStyle == "glow" end
+		-- Up to 1.7.4 one look covered every mark; each mark has its own now.
+		ns.MigrateMarkerLook()
+		ns.RedrawMarkers()
 		for key, default in pairs({ sellGrays = true, sellMarked = true, repair = true, bagSpace = true, deleteButton = true, suggestAt = 100,
 			moveToSpecialBags = true, mergeStacks = true, guardSales = true, guardTrades = true, bankMarked = true,
-			markerStyle = "default", markerGlow = true, markerIcons = true, borderSize = 2, squareSize = 3, lowQualityFirst = false }) do
+			lowQualityFirst = false }) do
 			if AutoVendorDB.settings[key] == nil then AutoVendorDB.settings[key] = default end
 		end
 		-- 1.5.0's "always show" switch became the slider's far left.

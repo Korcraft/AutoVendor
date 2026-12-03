@@ -9,20 +9,19 @@
 --   bank once   (Shift+Alt+right-click)  blue dotted outline + bank icon
 --   bank list   (Shift+Alt+left-click)   blue solid outline + bank icon
 --   delete suggestion                    hot pink dotted outline
--- Each of the outline colours can be changed in /av (AutoVendorDB.colors);
--- markers already drawn pick up a change straight away.
--- The outlines above are the "Default" style. In /av
--- (AutoVendorDB.settings.markerStyle) every marker but the delete suggestion
--- can be switched to:
---   Dotted   dotted outline
---   Thin     solid outline
+-- Each of the six marks has its own look, set in its own section of the
+-- "Marker look" window (/av): colour (AutoVendorDB.colors), and in
+-- AutoVendorDB.markerLook[kind] the style, glow on/off and size:
+--   Solid    solid outline (the lists' default)
+--   Dotted   dotted outline (the one-time marks' default)
 --   Brackets an L in each corner (8 px arms)
 --   Slits    a short line (12 px) in the middle of each edge
 --   Squares  a small square in each corner, no outline
--- The glow can be turned off for any style (.markerGlow), and the corner
--- icons too (.markerIcons). A slider sets the outline's thickness
--- (.borderSize, px), or with Squares the squares' size (.squareSize, px).
--- The delete suggestion always keeps the original look, glow included.
+-- The size is the outline's thickness (.borderSize, px), or with Squares the
+-- squares' size (.squareSize, px). The corner icons (X, coin, bank) are
+-- always shown (2026-12-02: the player doesn't want them customisable).
+-- The delete suggestion always keeps the original look; only its colour changes.
+-- Markers already drawn pick up any change straight away.
 
 local _, ns = ...
 
@@ -31,10 +30,9 @@ local BRACKET = 8 -- the Brackets style's arm length
 local SLIT = 12 -- the Slits style's line length
 local GLOW_SCALE = 1.75 -- the glow texture's bright ring sits well inside its edges
 
-ns.MARKER_STYLES = { -- in the order the settings page shows them
-	{ key = "default", label = "Default" },
+ns.MARKER_STYLES = { -- in the order the dropdowns show them
+	{ key = "solid", label = "Solid" },
 	{ key = "dotted", label = "Dotted" },
-	{ key = "thin", label = "Thin" },
 	{ key = "brackets", label = "Brackets" },
 	{ key = "slits", label = "Slits" },
 	{ key = "squares", label = "Squares" },
@@ -42,28 +40,71 @@ ns.MARKER_STYLES = { -- in the order the settings page shows them
 local STYLE_KNOWN = {}
 for _, s in ipairs(ns.MARKER_STYLES) do STYLE_KNOWN[s.key] = true end
 
--- The player's marker style, or "default".
-function ns.MarkerStyle()
-	local saved = AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerStyle
-	return STYLE_KNOWN[saved] and saved or "default"
-end
-
-local function iconsShown()
-	return not (AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerIcons == false)
-end
-
-local function glowShown()
-	return not (AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings.markerGlow == false)
-end
-
--- The two sliders' ranges (Settings.lua builds them from these).
+-- The size slider's ranges, by what it sizes.
 ns.BORDER_SIZE = { min = 1, max = 4, step = 1, default = 2 } -- px
 ns.SQUARE_SIZE = { min = 1, max = 6, step = 1, default = 3 } -- px
 
-local function sizeSetting(key, spec)
-	local v = AutoVendorDB and AutoVendorDB.settings and AutoVendorDB.settings[key]
+-- The six marks, as the "Marker look" window lays them out: a column per
+-- action, permanent on top, one-time below.
+ns.MARKER_KINDS = {
+	{ key = "whitelist", label = "Permanent protect", how = "Ctrl+Alt+right-click", solid = true, kind = "protect" },
+	{ key = "blacklist", label = "Permanent vendor", how = "Ctrl+Alt+left-click", solid = true, kind = "sell" },
+	{ key = "bankList", label = "Permanent bank", how = "Shift+Alt+left-click", solid = true, kind = "bank" },
+	{ key = "protectOnce", label = "One-time protect", how = "Alt+right-click", solid = false, kind = "protect" },
+	{ key = "sellOnce", label = "One-time vendor", how = "Alt+left-click", solid = false, kind = "sell" },
+	{ key = "bankOnce", label = "One-time bank", how = "Shift+Alt+right-click", solid = false, kind = "bank" },
+}
+local KIND_SOLID = {}
+for _, k in ipairs(ns.MARKER_KINDS) do KIND_SOLID[k.key] = k.solid end
+
+local function clampSize(v, spec)
 	if type(v) ~= "number" then return spec.default end
 	return math.max(spec.min, math.min(spec.max, v))
+end
+
+-- One mark's look: { style, glow, borderSize, squareSize }, saved or default.
+function ns.MarkerLook(key)
+	local saved = AutoVendorDB and AutoVendorDB.markerLook and AutoVendorDB.markerLook[key] or {}
+	return {
+		style = STYLE_KNOWN[saved.style] and saved.style or (KIND_SOLID[key] and "solid" or "dotted"),
+		glow = saved.glow ~= false,
+		borderSize = clampSize(saved.borderSize, ns.BORDER_SIZE),
+		squareSize = clampSize(saved.squareSize, ns.SQUARE_SIZE),
+	}
+end
+
+-- field = "style" / "glow" / "borderSize" / "squareSize". Redraws at once.
+function ns.SetMarkerLook(key, field, value)
+	AutoVendorDB.markerLook = AutoVendorDB.markerLook or {}
+	AutoVendorDB.markerLook[key] = AutoVendorDB.markerLook[key] or {}
+	AutoVendorDB.markerLook[key][field] = value
+	ns.RedrawMarkers()
+end
+
+-- Puts one mark's style, glow and size back (not its colour).
+function ns.ResetMarkerLook(key)
+	if AutoVendorDB.markerLook then AutoVendorDB.markerLook[key] = nil end
+	ns.RedrawMarkers()
+end
+
+-- Up to 1.7.4 one style, glow, size and icons switch covered every mark
+-- (AutoVendorDB.settings). Copies those into each mark once, then drops them.
+function ns.MigrateMarkerLook()
+	local s = AutoVendorDB.settings
+	if not AutoVendorDB.markerLook and s.markerStyle ~= nil then
+		AutoVendorDB.markerLook = {}
+		for _, k in ipairs(ns.MARKER_KINDS) do
+			local style = s.markerStyle
+			if style == "default" or style == "glow" then style = k.solid and "solid" or "dotted"
+			elseif style == "thin" then style = "solid" end
+			AutoVendorDB.markerLook[k.key] = {
+				style = STYLE_KNOWN[style] and style or nil,
+				glow = s.markerGlow ~= false,
+				borderSize = s.borderSize, squareSize = s.squareSize,
+			}
+		end
+	end
+	s.markerStyle, s.markerGlow, s.markerIcons, s.borderSize, s.squareSize = nil, nil, nil, nil, nil
 end
 
 ns.MARKER_COLORS = { -- in the order the settings page shows them, 3 per row
@@ -139,13 +180,12 @@ local CORNERS = { "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }
 local EDGES = { "TOP", "BOTTOM", "LEFT", "RIGHT" }
 
 -- Returns a frame (show/hide it as a whole) holding an outline around
--- `anchorTo` and a glow behind it: dotted for one-time marks and the delete
--- suggestion, solid (`solid` = true) for the permanent lists. `parent` owns
--- it, so if a parent is hidden (e.g. a Baganator corner widget), the marker
--- hides with it. `colorKey` is one of the ns.MARKER_COLORS keys. `styled` =
--- true follows the player's marker style; without it (the delete suggestion)
--- it always looks the original way.
-function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
+-- `anchorTo` and a glow behind it. `parent` owns it, so if a parent is hidden
+-- (e.g. a Baganator corner widget), the marker hides with it. `colorKey` is
+-- one of the ns.MARKER_COLORS keys. `styled` = true follows that mark's own
+-- look (ns.MarkerLook); without it (the delete suggestion) it is always the
+-- original dotted outline with a glow.
+function ns.CreateOutline(parent, anchorTo, colorKey, styled)
 	local box = CreateFrame("Frame", nil, parent)
 	box:SetAllPoints(anchorTo)
 	box:SetFrameLevel(anchorTo:GetFrameLevel() + 2)
@@ -160,14 +200,16 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 		local w, h = box:GetSize()
 		if not w or w <= 0 or not h or h <= 0 then return end
 		local color = ns.MarkerColor(colorKey)
-		local style = styled and ns.MarkerStyle() or "default"
-		glow:SetShown(not styled or glowShown())
+		local look = styled and ns.MarkerLook(colorKey)
+			or { style = "dotted", glow = true, borderSize = THICKNESS }
+		local style = look.style
+		glow:SetShown(look.glow)
 		glow:SetVertexColor(color[1], color[2], color[3], 0.9)
 		glow:SetSize(w * GLOW_SCALE, h * GLOW_SCALE)
 		local used = 0
-		local thickness = styled and sizeSetting("borderSize", ns.BORDER_SIZE) or THICKNESS
+		local thickness = look.borderSize
 		if style == "squares" then
-			local size = sizeSetting("squareSize", ns.SQUARE_SIZE)
+			local size = look.squareSize
 			for _, corner in ipairs(CORNERS) do
 				used = used + 1
 				local t = poolTexture(box, pool, used, color)
@@ -192,7 +234,7 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 				t:SetPoint(edge, box, edge)
 			end
 		else
-			local edgeSolid = style == "thin" or (style == "default" and solid)
+			local edgeSolid = style == "solid"
 			used = layoutEdge(box, pool, used, color, true, w, "TOPLEFT", edgeSolid, thickness)
 			used = layoutEdge(box, pool, used, color, true, w, "BOTTOMLEFT", edgeSolid, thickness)
 			used = layoutEdge(box, pool, used, color, false, h, "TOPLEFT", edgeSolid, thickness)
@@ -207,16 +249,8 @@ function ns.CreateOutline(parent, anchorTo, colorKey, solid, styled)
 	return box
 end
 
--- Both corner markers return the small corner frame (which Baganator places
+-- The corner markers return the small corner frame (which Baganator places
 -- as a corner widget); the outline hangs off it but covers the whole slot.
--- Turning the icons off hides only the icon, never that frame, so the
--- outline stays.
-
-local function trackIcon(icon)
-	local function apply() icon:SetShown(iconsShown()) end
-	apply()
-	redraws[#redraws + 1] = apply
-end
 
 -- Protect marker: an X in the corner plus an outline (solid = whitelist).
 function ns.CreateProtectMarker(parent, anchorTo, solid)
@@ -227,8 +261,7 @@ function ns.CreateProtectMarker(parent, anchorTo, solid)
 	local x = xFrame:CreateTexture(nil, "OVERLAY", nil, 7)
 	x:SetAllPoints()
 	x:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
-	trackIcon(x)
-	ns.CreateOutline(xFrame, anchorTo, solid and "whitelist" or "protectOnce", solid, true)
+	ns.CreateOutline(xFrame, anchorTo, solid and "whitelist" or "protectOnce", true)
 	return xFrame
 end
 
@@ -241,8 +274,7 @@ function ns.CreateSellMarker(parent, anchorTo, solid)
 	local coin = coinFrame:CreateTexture(nil, "OVERLAY", nil, 7)
 	coin:SetAllPoints()
 	coin:SetTexture("Interface\\MoneyFrame\\UI-GoldIcon")
-	trackIcon(coin)
-	ns.CreateOutline(coinFrame, anchorTo, solid and "blacklist" or "sellOnce", solid, true)
+	ns.CreateOutline(coinFrame, anchorTo, solid and "blacklist" or "sellOnce", true)
 	return coinFrame
 end
 
@@ -255,7 +287,6 @@ function ns.CreateBankMarker(parent, anchorTo, solid)
 	local icon = iconFrame:CreateTexture(nil, "OVERLAY", nil, 7)
 	icon:SetAllPoints()
 	icon:SetTexture("Interface\\Minimap\\Tracking\\Banker")
-	trackIcon(icon)
-	ns.CreateOutline(iconFrame, anchorTo, solid and "bankList" or "bankOnce", solid, true)
+	ns.CreateOutline(iconFrame, anchorTo, solid and "bankList" or "bankOnce", true)
 	return iconFrame
 end

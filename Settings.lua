@@ -87,147 +87,49 @@ local OPTIONS = {
 }
 
 -- ---------------------------------------------------------------------------
--- Marker colours: a swatch per marker kind (click to pick a colour) and a
--- button that puts them all back. Under them, the marker style dropdown with
--- its size slider beside it, then the glow and corner icons switches. See
--- Markers.lua.
+-- Marker look: its own window (the settings page is already tall), opened
+-- from a button on the page. A section per mark -- a column per action
+-- (protect, vendor, bank), permanent on top, one-time below -- each with its
+-- colour, style, glow and size, and a sample slot drawn by the same code as
+-- the bag markers. Under them, the delete suggestion's colour. The corner
+-- icons are always shown. See Markers.lua.
 -- ---------------------------------------------------------------------------
 
-local COLORS_HEIGHT = 200 -- header + three rows of swatches + the style rows
-local STYLE_Y = 22 + 3 * 28 -- the style dropdown's row, below the colours header
-local SLIDER_X = 260 -- the size slider, right of the dropdown
-local swatches = {}
-local styleBoxes = {} -- each page's glow and corner icons switches
-local styleDropdowns = {} -- one per page
-local sizeHolders = {} -- each page's two size sliders; one shows, depending on the style
+local COLORS_HEIGHT = 44 -- the page's "Bag markers" row
+local CELL_W, CELL_H = 200, 160
+local MARKERS_W = 3 * CELL_W + 40
+local MARKERS_H = 2 * CELL_H + 130
 
--- The size sliders: one at a time beside the dropdown (ranges in Markers.lua).
-local function sizeSlider(spec, unit, leftText, rightText)
-	return {
-		min = spec.min, max = spec.max, step = spec.step, leftText = leftText, rightText = rightText,
-		describe = function(v) return v .. unit end,
-	}
-end
-local MARKER_SLIDERS = {
-	{ label = "Border outline", option = setting("borderSize"),
-		help = "How thick the outline (or the brackets or slits) around marked items is. 2 px = the normal thickness. "
-			.. "The pink delete suggestion keeps its own outline.",
-		slider = sizeSlider(ns.BORDER_SIZE, " px", "Thinner", "Thicker"),
-		after = function() ns.RedrawMarkers() end },
-	{ label = "Corner square size", option = setting("squareSize"), squares = true,
-		help = "How big the four corner squares are. 3 px = the normal size.",
-		slider = sizeSlider(ns.SQUARE_SIZE, " px", "Smaller", "Bigger"),
-		after = function() ns.RedrawMarkers() end },
+local SAMPLE_ITEM = { protect = 6948, sell = 25, bank = 2589 } -- Hearthstone, Worn Shortsword, Linen Cloth
+local SAMPLE_CREATE = {
+	protect = function(...) return ns.CreateProtectMarker(...) end,
+	sell = function(...) return ns.CreateSellMarker(...) end,
+	bank = function(...) return ns.CreateBankMarker(...) end,
 }
 
 local STYLE_HELP = {
-	default = "Dotted outline for one-time marks, solid for your lists.",
-	dotted = "Dotted outline for every mark.",
-	thin = "Solid outline for every mark.",
+	solid = "A solid outline around the slot.",
+	dotted = "A dotted outline around the slot.",
 	brackets = "An L in each corner of the slot.",
 	slits = "A short line in the middle of each edge of the slot.",
 	squares = "A small square in each corner of the slot, no outline.",
 }
 
--- The sample slots beside the style switches: a one-time mark and two list
--- marks, so all three corner icons and both outlines of the Default style show.
-local SAMPLES = {
-	{ label = "Protect once", how = "Alt+right-click in your bags.", itemID = 6948, -- Hearthstone
-		create = ns.CreateProtectMarker, solid = false },
-	{ label = "Blacklist", how = "Ctrl+Alt+left-click in your bags.", itemID = 25, -- Worn Shortsword
-		create = ns.CreateSellMarker, solid = true },
-	{ label = "Bank list", how = "Shift+Alt+left-click in your bags.", itemID = 2589, -- Linen Cloth
-		create = ns.CreateBankMarker, solid = true },
-}
+local markerWindow
+local syncs = {} -- every control in the marker window re-reads through these
 
-local function syncSwatches()
-	for _, s in ipairs(swatches) do s.fill:SetColorTexture(unpack(ns.MarkerColor(s.key))) end
-	for _, b in ipairs(styleBoxes) do b:SetChecked(AutoVendorDB.settings[b.settingKey] ~= false) end
-	for _, d in ipairs(styleDropdowns) do if d.GenerateMenu then d:GenerateMenu() end end
-	local squares = ns.MarkerStyle() == "squares"
-	for _, h in ipairs(sizeHolders) do h:SetShown(h.squares == squares) end
+local function syncMarkers()
+	for _, f in ipairs(syncs) do f() end
 end
 
-local function boxTooltip(box, title, text)
-	box:SetScript("OnEnter", function(self)
+local function boxTooltip(frame, title, text)
+	frame:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine(title, 1, 1, 1)
 		GameTooltip:AddLine(text, nil, nil, nil, true)
 		GameTooltip:Show()
 	end)
-	box:SetScript("OnLeave", function() GameTooltip:Hide() end)
-end
-
--- "Marker style:" and its dropdown on the row at `y` (the size slider goes to
--- its right, built in buildPage), then the glow and corner icons switches.
-local function buildStyleRow(container, x, y)
-	local label = container:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	label:SetPoint("TOPLEFT", x, y - 6)
-	label:SetText("Marker style:")
-	local dropdown = CreateFrame("DropdownButton", nil, container, "WowStyle1DropdownTemplate")
-	dropdown:SetWidth(150)
-	dropdown:SetPoint("TOPLEFT", x + 90, y)
-	dropdown:SetupMenu(function(_, root)
-		for _, s in ipairs(ns.MARKER_STYLES) do
-			root:CreateRadio(s.label, function() return ns.MarkerStyle() == s.key end, function()
-				AutoVendorDB.settings.markerStyle = s.key
-				ns.RedrawMarkers()
-				syncSwatches()
-			end, s.key)
-		end
-	end)
-	local lines = {}
-	for _, s in ipairs(ns.MARKER_STYLES) do lines[#lines + 1] = s.label .. ": " .. STYLE_HELP[s.key] end
-	dropdown:HookScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine("Marker style", 1, 1, 1)
-		for _, line in ipairs(lines) do GameTooltip:AddLine(line, nil, nil, nil, true) end
-		GameTooltip:AddLine("For every marker except the pink delete suggestion, which keeps its own look.",
-			nil, nil, nil, true)
-		GameTooltip:Show()
-	end)
-	dropdown:HookScript("OnLeave", function() GameTooltip:Hide() end)
-	styleDropdowns[#styleDropdowns + 1] = dropdown
-
-	local previous
-	local function addBox(text, key, help)
-		local box = CreateFrame("CheckButton", nil, container, "UICheckButtonTemplate")
-		if previous then
-			box:SetPoint("LEFT", previous, "RIGHT", 30, 0)
-		else
-			box:SetPoint("TOPLEFT", x - 4, y - 52)
-		end
-		box.Text:SetText(text)
-		box.Text:SetFontObject("GameFontHighlight")
-		box.settingKey = key
-		box:SetScript("OnClick", function(self)
-			AutoVendorDB.settings[key] = self:GetChecked() and true or false
-			ns.RedrawMarkers()
-			syncSwatches()
-		end)
-		boxTooltip(box, text, help)
-		previous = box.Text
-		styleBoxes[#styleBoxes + 1] = box
-	end
-	addBox("Glow", "markerGlow", "A soft glow behind marked items, with any style. "
-		.. "The pink delete suggestion always keeps its glow.")
-	addBox("Corner icons", "markerIcons", "Shows the red X, gold coin and bank icon in the corner of marked items. "
-		.. "Off = only the outline (or squares) in the marker's colour.")
-
-	-- Samples beside the switches, drawn by the same code as the bag markers,
-	-- so they follow every style, size, glow, icon and colour change live.
-	local getItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
-	for i, sample in ipairs(SAMPLES) do
-		local slot = CreateFrame("Frame", nil, container)
-		slot:SetSize(37, 37)
-		slot:SetPoint("TOPLEFT", x + SLIDER_X + (i - 1) * 50, y - 50)
-		local icon = slot:CreateTexture(nil, "ARTWORK")
-		icon:SetAllPoints()
-		icon:SetTexture(select(5, getItemInfoInstant(sample.itemID)) or "Interface\\Icons\\INV_Misc_QuestionMark")
-		sample.create(slot, slot, sample.solid)
-		slot:EnableMouse(true)
-		boxTooltip(slot, "Sample: " .. sample.label, sample.how)
-	end
+	frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
 end
 
 -- Blizzard's colour picker: the newer call where there is one, else the old fields.
@@ -237,11 +139,11 @@ local function pickColor(key)
 	local function apply()
 		local r, g, b = ColorPickerFrame:GetColorRGB()
 		ns.SetMarkerColor(key, r, g, b)
-		syncSwatches()
+		syncMarkers()
 	end
 	local function cancel()
 		ns.SetMarkerColor(key, r0, g0, b0)
-		syncSwatches()
+		syncMarkers()
 	end
 	if ColorPickerFrame.SetupColorPickerAndShow then
 		ColorPickerFrame:SetupColorPickerAndShow({
@@ -259,64 +161,228 @@ local function pickColor(key)
 	end
 end
 
-local function buildColors(container, x, y, width)
-	local header = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	header:SetPoint("TOPLEFT", x, y)
-	header:SetText("Highlight colours")
-	local sub = container:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-	sub:SetPoint("LEFT", header, "RIGHT", 6, 0)
-	sub:SetText("click a swatch to change it")
-
-	local columnWidth = math.floor(width / 3)
-	for i, c in ipairs(ns.MARKER_COLORS) do
-		local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
-		local b = CreateFrame("Button", nil, container)
-		b:SetSize(20, 20)
-		b:SetPoint("TOPLEFT", x + col * columnWidth, y - 22 - row * 28)
-		local border = b:CreateTexture(nil, "BACKGROUND")
-		border:SetAllPoints()
-		border:SetColorTexture(0.8, 0.8, 0.8, 1)
-		b.fill = b:CreateTexture(nil, "ARTWORK")
-		b.fill:SetPoint("TOPLEFT", 2, -2)
-		b.fill:SetPoint("BOTTOMRIGHT", -2, 2)
-		b.key = c.key
-		b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-		local label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		label:SetPoint("LEFT", b, "RIGHT", 6, 0)
-		label:SetText(c.label)
-		b:SetHitRectInsets(0, -(label:GetStringWidth() + 6), 0, 0)
-		b:SetScript("OnEnter", function(self)
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:AddLine(c.label .. " colour", 1, 1, 1)
-			GameTooltip:AddLine("Click to choose the outline and glow colour for this marker. "
-				.. "Right-click to put it back to the default.", nil, nil, nil, true)
-			GameTooltip:Show()
-		end)
-		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		b:SetScript("OnClick", function(_, mouseButton)
-			if mouseButton == "RightButton" then
-				ns.SetMarkerColor(c.key, nil)
-				syncSwatches()
-			else
-				pickColor(c.key)
-			end
-		end)
-		swatches[#swatches + 1] = b
-	end
-
-	local reset = CreateFrame("Button", nil, container, "UIPanelButtonTemplate")
-	reset:SetSize(120, 22)
-	local cell = #ns.MARKER_COLORS -- the first free cell after the swatches
-	reset:SetPoint("TOPLEFT", x + (cell % 3) * columnWidth, y - 22 - math.floor(cell / 3) * 28 - 1)
-	reset:SetText("Reset colours")
-	reset:SetScript("OnClick", function()
-		for _, c in ipairs(ns.MARKER_COLORS) do ns.SetMarkerColor(c.key, nil) end
-		syncSwatches()
+-- A colour swatch with its label: click = picker, right-click = default.
+local function buildSwatch(parent, key, text, x, y)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(20, 20)
+	b:SetPoint("TOPLEFT", x, y)
+	local border = b:CreateTexture(nil, "BACKGROUND")
+	border:SetAllPoints()
+	border:SetColorTexture(0.8, 0.8, 0.8, 1)
+	local fill = b:CreateTexture(nil, "ARTWORK")
+	fill:SetPoint("TOPLEFT", 2, -2)
+	fill:SetPoint("BOTTOMRIGHT", -2, 2)
+	b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+	local label = b:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	label:SetPoint("LEFT", b, "RIGHT", 6, 0)
+	label:SetText(text)
+	b:SetHitRectInsets(0, -(label:GetStringWidth() + 6), 0, 0)
+	boxTooltip(b, text, "Click to choose the colour. Right-click to put it back to the default.")
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:SetScript("OnClick", function(_, mouseButton)
+		if mouseButton == "RightButton" then
+			ns.SetMarkerColor(key, nil)
+			syncMarkers()
+		else
+			pickColor(key)
+		end
 	end)
-	buildStyleRow(container, x, y - STYLE_Y)
-	container:HookScript("OnShow", syncSwatches)
-	syncSwatches()
+	syncs[#syncs + 1] = function() fill:SetColorTexture(unpack(ns.MarkerColor(key))) end
+end
+
+-- The size slider: outline thickness, or square size with the Squares style.
+local function buildSizeSlider(parent, key, x, y, width)
+	local label = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	label:SetPoint("TOPLEFT", x, y)
+	local valueText = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	valueText:SetPoint("TOPRIGHT", parent, "TOPLEFT", x + width, y)
+
+	local slider = CreateFrame("Slider", nil, parent)
+	slider:SetOrientation("HORIZONTAL")
+	slider:SetPoint("TOPLEFT", x + 4, y - 20)
+	slider:SetSize(width - 8, 16)
+	slider:SetObeyStepOnDrag(true)
+	slider:SetValueStep(1)
+	slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+	slider:EnableMouseWheel(true)
+	local track = slider:CreateTexture(nil, "BACKGROUND")
+	track:SetPoint("LEFT")
+	track:SetPoint("RIGHT")
+	track:SetHeight(4)
+	track:SetColorTexture(0.4, 0.4, 0.4, 0.9)
+
+	local syncing = false
+	local function field()
+		local squares = ns.MarkerLook(key).style == "squares"
+		return squares and "squareSize" or "borderSize", squares and ns.SQUARE_SIZE or ns.BORDER_SIZE, squares
+	end
+	syncs[#syncs + 1] = function()
+		local name, spec, squares = field()
+		local value = ns.MarkerLook(key)[name]
+		syncing = true
+		slider:SetMinMaxValues(spec.min, spec.max)
+		slider:SetValue(value)
+		syncing = false
+		label:SetText(squares and "Square size" or "Line thickness")
+		valueText:SetText(value .. " px")
+	end
+	slider:SetScript("OnValueChanged", function(_, value)
+		if syncing then return end
+		local name = field()
+		value = math.floor(value + 0.5)
+		if value == ns.MarkerLook(key)[name] then return end
+		ns.SetMarkerLook(key, name, value)
+		valueText:SetText(value .. " px")
+	end)
+	slider:SetScript("OnMouseWheel", function(self, delta) self:SetValue(self:GetValue() + delta) end)
+	boxTooltip(slider, "Size", "How thick the lines are, or with the Squares style how big the squares are.")
+end
+
+-- One mark's section.
+local function buildSection(parent, mark, x, y)
+	local header = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	header:SetPoint("TOPLEFT", x, y)
+	header:SetText(mark.label)
+	local how = parent:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	how:SetPoint("TOPLEFT", x, y - 15)
+	how:SetText(mark.how)
+
+	buildSwatch(parent, mark.key, "Colour", x, y - 34)
+
+	local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+	dropdown:SetWidth(120)
+	dropdown:SetPoint("TOPLEFT", x - 2, y - 72)
+	dropdown:SetupMenu(function(_, root)
+		for _, s in ipairs(ns.MARKER_STYLES) do
+			root:CreateRadio(s.label, function() return ns.MarkerLook(mark.key).style == s.key end, function()
+				ns.SetMarkerLook(mark.key, "style", s.key)
+				syncMarkers()
+			end, s.key)
+		end
+	end)
+	local lines = {}
+	for _, s in ipairs(ns.MARKER_STYLES) do lines[#lines + 1] = s.label .. ": " .. STYLE_HELP[s.key] end
+	dropdown:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(mark.label .. " style", 1, 1, 1)
+		for _, line in ipairs(lines) do GameTooltip:AddLine(line, nil, nil, nil, true) end
+		GameTooltip:Show()
+	end)
+	dropdown:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	syncs[#syncs + 1] = function() if dropdown.GenerateMenu then dropdown:GenerateMenu() end end
+
+	local glow = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+	glow:SetPoint("TOPLEFT", x + 124, y - 70)
+	glow.Text:SetText("Glow")
+	glow.Text:SetFontObject("GameFontHighlight")
+	glow:SetScript("OnClick", function(self)
+		ns.SetMarkerLook(mark.key, "glow", self:GetChecked() and true or false)
+		syncMarkers()
+	end)
+	boxTooltip(glow, "Glow", "A soft glow in the mark's colour behind the item.")
+	syncs[#syncs + 1] = function() glow:SetChecked(ns.MarkerLook(mark.key).glow) end
+
+	buildSizeSlider(parent, mark.key, x, y - 108, CELL_W - 30)
+
+	-- The sample, drawn by the same code as the bag markers.
+	local getItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or _G.GetItemInfoInstant
+	local slot = CreateFrame("Frame", nil, parent)
+	slot:SetSize(37, 37)
+	slot:SetPoint("TOPLEFT", x + CELL_W - 67, y - 26)
+	local icon = slot:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints()
+	icon:SetTexture(select(5, getItemInfoInstant(SAMPLE_ITEM[mark.kind])) or "Interface\\Icons\\INV_Misc_QuestionMark")
+	SAMPLE_CREATE[mark.kind](slot, slot, mark.solid)
+	slot:EnableMouse(true)
+	boxTooltip(slot, "Sample: " .. mark.label, mark.how .. " in your bags.")
+
+	local reset = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+	reset:SetSize(60, 18)
+	reset:SetPoint("TOPLEFT", x + CELL_W - 78, y - 1)
+	reset:SetText("Reset")
+	reset:SetNormalFontObject("GameFontHighlightSmall")
+	reset:SetScript("OnClick", function()
+		ns.ResetMarkerLook(mark.key)
+		ns.SetMarkerColor(mark.key, nil)
+		syncMarkers()
+	end)
+	boxTooltip(reset, "Reset " .. mark.label, "Puts this mark's colour, style, glow and size back to the default.")
+end
+
+local function createMarkerWindow()
+	markerWindow = CreateFrame("Frame", "AutoVendorMarkers", UIParent, "ButtonFrameTemplate")
+	markerWindow:SetSize(MARKERS_W, MARKERS_H)
+	markerWindow:SetTitle("AutoVendor: marker look")
+	markerWindow:SetPortraitToAsset(ICON)
+	markerWindow:SetPoint("CENTER", 0, 40)
+	markerWindow:SetFrameStrata("DIALOG")
+	markerWindow:SetToplevel(true)
+	markerWindow:SetClampedToScreen(true)
+	markerWindow:SetMovable(true)
+	markerWindow:EnableMouse(true)
+	markerWindow:RegisterForDrag("LeftButton")
+	markerWindow:SetScript("OnDragStart", markerWindow.StartMoving)
+	markerWindow:SetScript("OnDragStop", markerWindow.StopMovingOrSizing)
+	table.insert(UISpecialFrames, "AutoVendorMarkers") -- Escape closes it
+	markerWindow:Hide()
+
+	local page = CreateFrame("Frame", nil, markerWindow.Inset)
+	page:SetAllPoints()
+	local x0, y0 = 14, -10
+	for i, mark in ipairs(ns.MARKER_KINDS) do
+		local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
+		buildSection(page, mark, x0 + col * CELL_W, y0 - row * CELL_H)
+	end
+	-- Dividers between the sections.
+	for col = 1, 2 do
+		local line = page:CreateTexture(nil, "BACKGROUND")
+		line:SetColorTexture(1, 1, 1, 0.12)
+		line:SetSize(1, 2 * CELL_H - 16)
+		line:SetPoint("TOPLEFT", x0 + col * CELL_W - 12, y0)
+	end
+	local divider = page:CreateTexture(nil, "BACKGROUND")
+	divider:SetColorTexture(1, 1, 1, 0.12)
+	divider:SetSize(3 * CELL_W - 12, 1)
+	divider:SetPoint("TOPLEFT", x0, y0 - CELL_H + 10)
+
+	local bottomY = y0 - 2 * CELL_H
+	local suggestLabel = page:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	suggestLabel:SetPoint("TOPLEFT", x0, bottomY)
+	suggestLabel:SetText("Delete suggestion")
+	buildSwatch(page, "suggest", "Colour", x0 + 140, bottomY + 3)
+
+	local resetAll = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+	resetAll:SetSize(110, 22)
+	resetAll:SetPoint("TOPRIGHT", page, "TOPRIGHT", -14, bottomY + 4)
+	resetAll:SetText("Reset all")
+	resetAll:SetScript("OnClick", function()
+		for _, c in ipairs(ns.MARKER_COLORS) do ns.SetMarkerColor(c.key, nil) end
+		for _, mark in ipairs(ns.MARKER_KINDS) do ns.ResetMarkerLook(mark.key) end
+		syncMarkers()
+	end)
+
+	markerWindow:SetScript("OnShow", syncMarkers)
+end
+
+function ns.ShowMarkerLook()
+	if not AutoVendorDB then return end
+	if not markerWindow then createMarkerWindow() end
+	markerWindow:SetShown(not markerWindow:IsShown())
+end
+
+-- The settings page's row: a header and the button that opens the window.
+local function buildColors(container, x, y)
+	local header = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	header:SetPoint("TOPLEFT", x, y - 4)
+	header:SetText("Bag markers")
+	local button = CreateFrame("Button", nil, container, "UIPanelButtonTemplate")
+	button:SetSize(170, 22)
+	button:SetPoint("LEFT", header, "RIGHT", 12, 0)
+	button:SetText("Customise markers...")
+	button:SetScript("OnClick", ns.ShowMarkerLook)
+	local sub = container:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	sub:SetPoint("LEFT", button, "RIGHT", 10, 0)
+	sub:SetText("colour, style, glow and size for each mark")
 end
 
 local pages = {}
@@ -436,18 +502,7 @@ local function buildPage(container, x, y)
 		row = row + rowsOf(o)
 	end
 	local colorsY = y - row * ROW_SPACING - 12
-	buildColors(container, x + 6, colorsY, LISTS_WIDTH)
-	-- Both size sliders sit in the same spot beside the style dropdown, each
-	-- in its own frame; syncSwatches shows the one for the current style.
-	for _, o in ipairs(MARKER_SLIDERS) do
-		local holder = CreateFrame("Frame", nil, container)
-		holder:SetAllPoints()
-		holder.sliders = container.sliders -- buildSlider adds its sync here
-		holder.squares = o.squares == true
-		buildSlider(holder, o, x + SLIDER_X, colorsY - STYLE_Y + 2, LISTS_WIDTH + 6 - SLIDER_X)
-		sizeHolders[#sizeHolders + 1] = holder
-	end
-	syncSwatches()
+	buildColors(container, x + 6, colorsY)
 	ns.BuildLists(container, x + 6, colorsY - COLORS_HEIGHT, LISTS_WIDTH)
 	container:HookScript("OnShow", sync)
 	pages[#pages + 1] = container
