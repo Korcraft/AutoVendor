@@ -260,18 +260,25 @@ local function findBaganatorBackpacks()
 	-- Walking all globals isn't free, so at most once every 5 seconds.
 	if GetTime() - lastBaganatorSearch < 5 then return end
 	lastBaganatorSearch = GetTime()
-	local found = {}
+	local found, inner = {}, {}
 	pcall(function()
 		for name, value in pairs(_G) do
 			if type(name) == "string" and type(value) == "table"
 				and (name:find("^Baganator_SingleViewBackpackViewFrame")
 					or name:find("^Baganator_CategoryViewBackpackViewFrame"))
-				and type(value.IsShown) == "function" then
-				found[#found + 1] = value
+				and type(value.IsShown) == "function"
+				-- Only the window itself: not its title text (a FontString,
+				-- e.g. "...blizzardText") or other named pieces inside it.
+				and type(value.GetFrameStrata) == "function" then
+				local parent = value:GetParent()
+				local parentName = parent and parent.GetName and parent:GetName()
+				local list = (parentName and parentName:find("^Baganator_")) and inner or found
+				list[#list + 1] = value
 			end
 		end
 	end)
-	baganatorBackpacks = found
+	-- Named frames inside the window only if the window itself wasn't found.
+	baganatorBackpacks = #found > 0 and found or inner
 end
 
 -- IsVisible, not IsShown: bag addons often hide the game's own bag windows by
