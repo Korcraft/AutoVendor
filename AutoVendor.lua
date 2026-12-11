@@ -96,18 +96,19 @@ function ns.HasOnceMark(bag, slot)
 end
 
 -- How an item is marked: "whitelist", "blacklist", "protectOnce", "sellOnce"
--- or nil. The permanent lists win over a one-time mark. Without `bag` and
--- `slot` only the lists are checked.
+-- or nil. A one-time mark wins over the permanent lists (2026-12-04): the
+-- list is the general rule for the item, a one-time mark is an exception for
+-- that one stack. Without `bag` and `slot` only the lists are checked.
 local function markOf(itemID, bag, slot)
 	local db = AutoVendorDB
 	if not (itemID and db) then return nil end
-	if db.protected[itemID] then return "whitelist" end
-	if db.sell[itemID] then return "blacklist" end
-	if db.bank and db.bank[itemID] then return "bankList" end
 	local m = onceMarkAt(bag, slot, itemID)
 	if m then
 		return (m.kind == "sell" and "sellOnce") or (m.kind == "bank" and "bankOnce") or "protectOnce"
 	end
+	if db.protected[itemID] then return "whitelist" end
+	if db.sell[itemID] then return "blacklist" end
+	if db.bank and db.bank[itemID] then return "bankList" end
 	return nil
 end
 ns.MarkOf = markOf
@@ -176,16 +177,37 @@ function ns.TakeSoldOnceProtect(itemID)
 	return false
 end
 
--- For Guard.lua: is a protected-once stack of this item locked in your bags
--- (items in the trade window stay in the bag, locked)?
-function ns.IsOnceProtectedInTrade(itemID)
-	for _, c in pairs(carriedOnceMarks()) do
-		if c.info.itemID == itemID and c.info.isLocked
-			and AutoVendorCharDB.once[onceKey(c.bag, c.slot)].kind == "protected" then
+-- For Guard.lua: a one-time sell or bank stack of this item that's gone from
+-- your bags (sold). It's an exception to the whitelist, so it's not bought
+-- back. Takes the mark off it. True if there was one.
+function ns.TakeSoldOnceException(itemID)
+	if not (itemID and AutoVendorCharDB and AutoVendorCharDB.once) then return false end
+	local carried = carriedOnceMarks()
+	for key, m in pairs(AutoVendorCharDB.once) do
+		if m.kind ~= "protected" and m.itemID == itemID and not carried[key] then
+			AutoVendorCharDB.once[key] = nil
 			return true
 		end
 	end
 	return false
+end
+
+-- For Guard.lua: is a protected stack of this item (by its own one-time mark,
+-- else the whitelist) in the trade window? Items in a trade stay in the bag,
+-- locked, so the locked stacks are the ones being traded.
+function ns.IsProtectedInTrade(itemID)
+	if not itemID then return false end
+	local anyLocked = false
+	for bag = FIRST_BAG, LAST_BAG do
+		for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+			local info = C_Container.GetContainerItemInfo(bag, slot)
+			if info and info.itemID == itemID and info.isLocked then
+				anyLocked = true
+				if isProtected(itemID, bag, slot) then return true end
+			end
+		end
+	end
+	return not anyLocked and isProtected(itemID)
 end
 
 -- Bought-back stacks come back as new items, so put their mark back on the
@@ -228,6 +250,88 @@ local function repairAll()
 	return cost
 end
 
+-- ---------------------------------------------------------------------------
+-- The vendor visit report (2026-12-05). Everything done at one vendor visit,
+-- printed as one list once every action is finished: money in first, then
+-- money out, then the net in green (gained) or red (lost), then any notes.
+--
+-- Other addons can add to it through the global AutoVendorVisit: Hold(name)
+-- when they start doing something at the vendor, Income/Cost/Note to add a
+-- line, Release(name) when done. The list prints when nothing is held any
+-- more, or when the vendor closes (whatever was done by then). Huntard uses
+-- this for ammo, so the net covers selling, repairs and ammo together.
+-- ---------------------------------------------------------------------------
+
+local VISIT_MAX_WAIT = 60 -- seconds; prints anyway if a holder never lets go
+local visit
+
+local function newVisit()
+	visit = { income = {}, costs = {}, notes = {}, holds = {}, printed = false }
+end
+newVisit()
+
+local function printVisit()
+	if visit.printed then return end
+	visit.printed = true
+	if #visit.income + #visit.costs + #visit.notes == 0 then return end
+	local GREEN, RED, WHITE = "|cff40ff40", "|cffff4040", "|cffffffff"
+	print(PREFIX .. "at the vendor:")
+	local net = 0
+	for _, e in ipairs(visit.income) do
+		print("   " .. e[1] .. ": " .. GREEN .. "+" .. formatMoney(e[2]) .. "|r")
+		net = net + e[2]
+	end
+	for _, e in ipairs(visit.costs) do
+		print("   " .. e[1] .. ": " .. RED .. "-" .. formatMoney(e[2]) .. "|r")
+		net = net - e[2]
+	end
+	if #visit.income + #visit.costs > 0 then
+		local color, sign = GREEN, "+"
+		if net < 0 then color, sign = RED, "-" elseif net == 0 then color, sign = WHITE, "" end
+		print("   Net: " .. color .. sign .. formatMoney(math.abs(net)) .. "|r")
+	end
+	for _, n in ipairs(visit.notes) do print("   " .. n) end
+end
+
+local function printIfDone()
+	if next(visit.holds) == nil then printVisit() end
+end
+
+function ns.VisitHold(name)
+	if visit.printed then newVisit() end
+	visit.holds[name] = true
+	local v = visit
+	C_Timer.After(VISIT_MAX_WAIT, function()
+		if visit == v and v.holds[name] then v.holds[name] = nil printIfDone() end
+	end)
+end
+function ns.VisitRelease(name)
+	visit.holds[name] = nil
+	printIfDone()
+end
+function ns.VisitIncome(label, copper)
+	if copper and copper > 0 then visit.income[#visit.income + 1] = { label, copper } end
+end
+function ns.VisitCost(label, copper)
+	if copper and copper > 0 then visit.costs[#visit.costs + 1] = { label, copper } end
+end
+function ns.VisitNote(text)
+	visit.notes[#visit.notes + 1] = text
+end
+-- Vendor closed: print what was done, start fresh for the next visit.
+function ns.VisitClosed()
+	printVisit()
+	newVisit()
+end
+
+AutoVendorVisit = {
+	Hold = function(name) ns.VisitHold(name) end,
+	Release = function(name) ns.VisitRelease(name) end,
+	Income = function(label, copper) ns.VisitIncome(label, copper) end,
+	Cost = function(label, copper) ns.VisitCost(label, copper) end,
+	Note = function(text) ns.VisitNote(text) end,
+}
+
 local function finish(id, state)
 	C_Timer.After(REPAIR_DELAY, function()
 		if id ~= session then return end
@@ -248,23 +352,20 @@ local function finish(id, state)
 
 		local repaired, unpaid
 		if AutoVendorDB.settings.repair then repaired, unpaid = repairAll() end
-		local parts = {}
+
 		if state.count > 0 then
-			local noun = state.count == 1 and " item" or " items"
-			parts[#parts + 1] = "sold " .. state.count .. noun .. " for " .. formatMoney(state.earned)
+			ns.VisitIncome("Sold " .. state.count .. (state.count == 1 and " item" or " items"), state.earned)
 		end
 		if repaired and repaired > 0 then
-			parts[#parts + 1] = "repaired for " .. formatMoney(repaired)
+			ns.VisitCost("Repairs", repaired)
 		elseif unpaid then
-			parts[#parts + 1] = "not enough gold to repair (" .. formatMoney(unpaid) .. ")"
+			ns.VisitNote("Not enough gold to repair (" .. formatMoney(unpaid) .. ").")
 		end
 		if unsold > 0 then
-			parts[#parts + 1] = unsold .. (unsold == 1 and " item" or " items")
-				.. " wouldn't sell (close and reopen the vendor to try again)"
+			ns.VisitNote(unsold .. (unsold == 1 and " item" or " items")
+				.. " wouldn't sell (close and reopen the vendor to try again).")
 		end
-		if #parts > 0 then
-			print(PREFIX .. table.concat(parts, ", ") .. ".")
-		end
+		ns.VisitRelease("AutoVendor")
 	end)
 end
 
@@ -337,6 +438,7 @@ local function labelOf(itemID, itemLink)
 end
 
 local LIST_NAMES = { whitelist = "whitelist", blacklist = "blacklist", bankList = "bank list" }
+local LIST_KIND = { whitelist = "protected", blacklist = "sell", bankList = "bank" } -- the one-time kind each list matches
 local LIST_CLICKS = {
 	whitelist = "Ctrl+Alt+right-click", blacklist = "Ctrl+Alt+left-click", bankList = "Shift+Alt+left-click",
 }
@@ -356,14 +458,6 @@ local ONCE_OFF = {
 local function toggleOnce(kind, itemID, itemLink, bag, slot)
 	if not AutoVendorDB then return end
 	local label = labelOf(itemID, itemLink)
-	local m = markOf(itemID)
-	-- A permanent list entry is changed with its own click or in /av, not with a one-time click.
-	if LIST_NAMES[m] then
-		print(PREFIX .. label .. " is on your " .. LIST_NAMES[m] .. ". " .. LIST_CLICKS[m]
-			.. " it (or use /av) to take it off first.")
-		afterMarkChange()
-		return
-	end
 	local key = onceKey(bag, slot)
 	if not key then
 		print(PREFIX .. "Couldn't tell which bag slot that was. One-time marks only work on items in your bags.")
@@ -371,6 +465,15 @@ local function toggleOnce(kind, itemID, itemLink, bag, slot)
 		return
 	end
 	local current = onceMarkAt(bag, slot, itemID)
+	-- A one-time mark is an exception to the item's permanent list (it wins
+	-- for that stack). The same mark as the list would change nothing.
+	local m = markOf(itemID)
+	if LIST_KIND[m] == kind and not (current and current.kind == kind) then
+		print(PREFIX .. label .. " is on your " .. LIST_NAMES[m] .. ", so every stack already does that. "
+			.. LIST_CLICKS[m] .. " it (or use /av) to take it off the list.")
+		afterMarkChange()
+		return
+	end
 	if current and current.kind == kind then
 		AutoVendorCharDB.once[key] = nil
 		print(PREFIX .. label .. ONCE_OFF[kind])
@@ -396,13 +499,16 @@ ns.ToggleSell = function(itemID, itemLink) togglePermanent("sell", itemID, itemL
 
 -- Puts an item on one permanent list ("protected" = whitelist, "sell" =
 -- blacklist, "bank" = bank list), or takes it off all of them when `list` is
--- nil. Used by the list panels. Any one-time marks on stacks of it go too:
--- the list decides for all of them now.
+-- nil. Used by the list panels. One-time marks on stacks of it that do the
+-- same as the new list go (they'd change nothing); different ones stay, as
+-- exceptions to the list.
 function ns.SetListed(itemID, list, itemLink)
 	if not (AutoVendorDB and itemID) then return end
 	local label = labelOf(itemID, itemLink)
-	for key, m in pairs(AutoVendorCharDB.once) do
-		if m.itemID == itemID then AutoVendorCharDB.once[key] = nil end
+	if list then
+		for key, m in pairs(AutoVendorCharDB.once) do
+			if m.itemID == itemID and m.kind == list then AutoVendorCharDB.once[key] = nil end
+		end
 	end
 	AutoVendorDB.protected[itemID] = nil
 	AutoVendorDB.sell[itemID] = nil
@@ -669,9 +775,11 @@ events:SetScript("OnEvent", function(self, event, addonName)
 	if event == "TRADE_CLOSED" then C_Timer.After(1, pruneOnceMarks) return end
 	session = session + 1
 	if event == "MERCHANT_SHOW" then
+		ns.VisitHold("AutoVendor")
 		-- shouldSell() checks the sell settings, so with both off nothing sells.
 		sellPass(session, { sent = {}, count = 0, earned = 0, passes = 0 })
 	else -- MERCHANT_CLOSED: the last sales and buybacks have landed by then
+		ns.VisitClosed()
 		C_Timer.After(1, pruneOnceMarks)
 	end
 end)

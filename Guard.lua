@@ -63,8 +63,18 @@ local function checkBuyback()
 			seen[link] = (seen[link] or 0) + 1
 			local isNew = seen[link] > (known[link] or 0)
 			local itemID = itemIDFromLink(link)
-			-- Whitelisted, or a protected-once stack that just left your bags.
-			if isNew and (ns.isProtected(itemID) or ns.TakeSoldOnceProtect(itemID)) then
+			-- A protected-once stack that just left your bags, or a whitelisted
+			-- item -- unless the stack sold was a one-time sell/bank exception
+			-- to the whitelist (one-time marks win over the lists).
+			local buyBack = false
+			if isNew then
+				if ns.TakeSoldOnceProtect(itemID) then
+					buyBack = true
+				elseif ns.isProtected(itemID) then
+					buyBack = not ns.TakeSoldOnceException(itemID)
+				end
+			end
+			if buyBack then
 				BuybackItem(i)
 				warn("PROTECTED ITEM SOLD - " .. link .. " bought back")
 				print(ns.PREFIX .. link .. " is protected - bought it back. "
@@ -88,7 +98,7 @@ local function checkTradeSlot(slot)
 	if not (setting("guardTrades") and GetTradePlayerItemLink and ClickTradeButton) then return end
 	local link = GetTradePlayerItemLink(slot)
 	local itemID = itemIDFromLink(link)
-	if not (link and (ns.isProtected(itemID) or ns.IsOnceProtectedInTrade(itemID))) then return end
+	if not (link and ns.IsProtectedInTrade(itemID)) then return end
 	if GetCursorInfo() then return end -- don't drop something you're holding
 	ClickTradeButton(slot)            -- picks it back up out of the trade slot...
 	if GetCursorInfo() then ClearCursor() end -- ...and returns it to its bag slot
