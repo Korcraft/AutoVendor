@@ -65,7 +65,7 @@ local OPTIONS = {
 		help = "While an item is outlined in pink, a Delete button (the trash can) sits beside your open bags, with the "
 			.. "pink item's icon next to it: hover the icon for the item's tooltip. Each click deletes "
 			.. "the pink item and the next cheapest lights up, so you can keep clicking until you have the space. "
-			.. "Rare and better items ask first. With a vendor open it becomes a Sell button that sells the pink item instead. "
+			.. "Rare and better items ask first. With a vendor open it shows a $ and sells the pink item instead. "
 			.. "The menu on the right picks where on the bag window it sits.",
 		choice = { option = setting("deletePosition"), default = "lefttop",
 			items = function() return ns.DELETE_POSITIONS end,

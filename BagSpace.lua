@@ -478,7 +478,7 @@ local function createDeleteButton()
 	b:SetText("")
 	-- A trash can where the word was (the player's ask, 2026-12-25), in the
 	-- button text's own gold, grey while the button is disabled. With a vendor
-	-- open the button says "Sell" instead and is wider.
+	-- open the button shows a "$" instead (same size, same gold).
 	b.trash = b:CreateTexture(nil, "OVERLAY")
 	b.trash:SetTexture("Interface\\AddOns\\AutoVendor\\Media\\Trash")
 	b.trash:SetSize(18, 18)
@@ -538,9 +538,9 @@ local function updateDeleteButton()
 	end
 	deleteButton:SetFrameLevel(bagFrame:GetFrameLevel() + 5)
 	local selling = merchantOpen()
-	local label = selling and "Sell" or ""
+	local label = selling and "$" or ""
 	if deleteButton:GetText() ~= label then deleteButton:SetText(label) end
-	deleteButton:SetWidth(selling and 60 or 36)
+	deleteButton:SetWidth(36)
 	deleteButton.trash:SetShown(not selling)
 	-- Where it sits on the bag window (the settings' Position menu); the item's
 	-- icon is always left of the button, so on the top edge the pair is shifted
