@@ -62,9 +62,15 @@ local OPTIONS = {
 		},
 		after = function() if ns.RescanBagSpace then ns.RescanBagSpace() end end },
 	{ label = "Show a Delete button beside your bags", option = setting("deleteButton"),
-		help = "While an item is outlined in pink, a Delete button sits beside your open bags. Each click deletes "
+		help = "While an item is outlined in pink, a Delete button (the trash can) sits beside your open bags, with the "
+			.. "pink item's icon next to it: hover the icon for the item's tooltip. Each click deletes "
 			.. "the pink item and the next cheapest lights up, so you can keep clicking until you have the space. "
-			.. "Rare and better items ask first. With a vendor open it becomes a Sell button that sells the pink item instead." },
+			.. "Rare and better items ask first. With a vendor open it becomes a Sell button that sells the pink item instead. "
+			.. "The menu on the right picks where on the bag window it sits.",
+		choice = { option = setting("deletePosition"), default = "lefttop",
+			items = function() return ns.DELETE_POSITIONS end,
+			title = "Delete button position",
+			help = "Which edge of your bag window the Delete button sits on, and where along it." } },
 	{ label = "Buy back whitelisted items sold by mistake", option = setting("guardSales"),
 		help = "If you sell a whitelisted item to a vendor by hand, it's bought straight back. "
 			.. "Take it off the whitelist first to sell it on purpose." },
@@ -478,6 +484,32 @@ local function buildSlider(container, o, x, y, width)
 	container.sliders[#container.sliders + 1] = syncSlider
 end
 
+-- A menu on a switch's row (the Delete button's position).
+local function buildChoice(container, c, x, y)
+	local dropdown = CreateFrame("DropdownButton", nil, container, "WowStyle1DropdownTemplate")
+	dropdown:SetWidth(160)
+	dropdown:SetPoint("TOPLEFT", x, y - 2)
+	dropdown:SetupMenu(function(_, root)
+		for _, item in ipairs(c.items() or {}) do
+			root:CreateRadio(item.label, function() return (c.option.get() or c.default) == item.key end, function()
+				c.option.set(item.key)
+				syncVisible()
+			end, item.key)
+		end
+	end)
+	dropdown:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(c.title, 1, 1, 1)
+		GameTooltip:AddLine(c.help, nil, nil, nil, true)
+		GameTooltip:Show()
+	end)
+	dropdown:HookScript("OnLeave", function() GameTooltip:Hide() end)
+	-- Other page (the /av window or Options > AddOns) shows the change too.
+	container.sliders[#container.sliders + 1] = function()
+		if dropdown.GenerateMenu then dropdown:GenerateMenu() end
+	end
+end
+
 local function buildPage(container, x, y)
 	container.boxes = {}
 	container.sliders = {}
@@ -498,6 +530,7 @@ local function buildPage(container, x, y)
 			end)
 			addTooltip(box, o)
 			container.boxes[o] = box
+			if o.choice then buildChoice(container, o.choice, x + 330, rowY) end
 		end
 		row = row + rowsOf(o)
 	end

@@ -447,14 +447,56 @@ local function onDeleteClick()
 	end
 end
 
+-- Where the button can sit on the bag window (the player's ask, 2026-12-25).
+-- The item's icon (32 wide, 10 gap) is always left of the button: on the top
+-- edge the pair is shifted right by that much so the icon stays over the window.
+local ICON_GAP = 42
+local POSITIONS = {
+	lefttop = { point = "TOPRIGHT", rel = "TOPLEFT", x = -4, y = -24 },
+	leftmiddle = { point = "RIGHT", rel = "LEFT", x = -4, y = 0 },
+	leftbottom = { point = "BOTTOMRIGHT", rel = "BOTTOMLEFT", x = -4, y = 24 },
+	topleft = { point = "BOTTOMLEFT", rel = "TOPLEFT", x = ICON_GAP, y = 10 },
+	topmiddle = { point = "BOTTOM", rel = "TOP", x = ICON_GAP / 2, y = 10 },
+	topright = { point = "BOTTOMRIGHT", rel = "TOPRIGHT", x = 0, y = 10 },
+}
+ns.DELETE_POSITIONS = {
+	{ key = "lefttop", label = "Left side, top" },
+	{ key = "leftmiddle", label = "Left side, middle" },
+	{ key = "leftbottom", label = "Left side, bottom" },
+	{ key = "topleft", label = "Top side, left" },
+	{ key = "topmiddle", label = "Top side, middle" },
+	{ key = "topright", label = "Top side, right" },
+}
+function ns.DeleteButtonPosition()
+	local s = AutoVendorDB and AutoVendorDB.settings
+	return s and s.deletePosition or "lefttop"
+end
+
 local function createDeleteButton()
 	local b = CreateFrame("Button", "AutoVendorDeleteButton", UIParent, "UIPanelButtonTemplate")
-	b:SetSize(110, 24)
-	b:SetText("Delete")
+	b:SetSize(36, 24)
+	b:SetText("")
+	-- A trash can where the word was (the player's ask, 2026-12-25), in the
+	-- button text's own gold, grey while the button is disabled. With a vendor
+	-- open the button says "Sell" instead and is wider.
+	b.trash = b:CreateTexture(nil, "OVERLAY")
+	b.trash:SetTexture("Interface\\AddOns\\AutoVendor\\Media\\Trash")
+	b.trash:SetSize(18, 18)
+	b.trash:SetPoint("CENTER", 0, 1)
 	-- The item's icon, outlined like its slot in the bag (same colour setting).
+	-- Hovering it shows the item's own tooltip, as in the bag.
 	local iconFrame = CreateFrame("Frame", nil, b)
 	iconFrame:SetSize(32, 32)
 	iconFrame:SetPoint("RIGHT", b, "LEFT", -10, 0)
+	iconFrame:EnableMouse(true)
+	iconFrame:SetScript("OnEnter", function(self)
+		if not candidate then return end
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:SetBagItem(candidate.bag, candidate.slot)
+		GameTooltip:Show()
+	end)
+	iconFrame:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	b.iconFrame = iconFrame
 	b.icon = iconFrame:CreateTexture(nil, "ARTWORK")
 	b.icon:SetAllPoints()
 	ns.CreateOutline(iconFrame, iconFrame, "suggest")
@@ -495,14 +537,26 @@ local function updateDeleteButton()
 		deleteButton:SetFrameStrata(bagFrame:GetFrameStrata())
 	end
 	deleteButton:SetFrameLevel(bagFrame:GetFrameLevel() + 5)
-	-- Left of the bag window's top-left corner; the icon sits left of the button.
-	deleteButton:SetPoint("TOPRIGHT", bagFrame, "TOPLEFT", -4, -24)
+	local selling = merchantOpen()
+	local label = selling and "Sell" or ""
+	if deleteButton:GetText() ~= label then deleteButton:SetText(label) end
+	deleteButton:SetWidth(selling and 60 or 36)
+	deleteButton.trash:SetShown(not selling)
+	-- Where it sits on the bag window (the settings' Position menu); the item's
+	-- icon is always left of the button, so on the top edge the pair is shifted
+	-- right to keep the icon over the window.
+	local p = POSITIONS[ns.DeleteButtonPosition()] or POSITIONS.lefttop
+	deleteButton:SetPoint(p.point, bagFrame, p.rel, p.x, p.y)
 	deleteButton.icon:SetTexture(C_Container.GetContainerItemInfo(candidate.bag, candidate.slot)
 		and C_Container.GetContainerItemInfo(candidate.bag, candidate.slot).iconFileID or nil)
 	if deletedKey and keyOf(candidate) ~= deletedKey then deletedKey = nil end
-	deleteButton:SetEnabled(keyOf(candidate) ~= deletedKey)
-	local label = merchantOpen() and "Sell" or "Delete"
-	if deleteButton:GetText() ~= label then deleteButton:SetText(label) end
+	local enabled = keyOf(candidate) ~= deletedKey
+	deleteButton:SetEnabled(enabled)
+	if enabled then
+		deleteButton.trash:SetVertexColor(1, 0.82, 0) -- the button text's gold
+	else
+		deleteButton.trash:SetVertexColor(0.5, 0.5, 0.5)
+	end
 	deleteButton:Show()
 end
 
